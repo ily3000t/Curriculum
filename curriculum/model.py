@@ -20,10 +20,10 @@ def policy_kwargs():
     return dict(features_extractor_class=encoder, features_extractor_kwargs=GRU.copy())
 
 
-def checkpoint_info():
-    if digest(BEST) != BEST_SHA256:
+def checkpoint_info(path=BEST):
+    if path == BEST and digest(BEST) != BEST_SHA256:
         raise ValueError("DAROM best checkpoint SHA-256 mismatch")
-    with zipfile.ZipFile(BEST) as archive:
+    with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("data"))
         if data["policy_kwargs"]["features_extractor_kwargs"] != GRU:
             raise ValueError("Unexpected GRU parameters")

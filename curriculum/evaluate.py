@@ -7,6 +7,7 @@ import multiprocessing as mp
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
+from pathlib import Path
 from statistics import mean
 
 from .darom import TERMINALS, open_env
@@ -59,6 +60,7 @@ def evaluate_group(directory, cfg, cases, path=BEST):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, default=BEST, help="SB3 SAC-GRU ZIP, defaults to the published best model")
     parser.add_argument("--episodes", type=int, default=500, help="per independent traffic seed")
     parser.add_argument("--seeds", type=int, nargs="+", default=[101, 211, 307])
     parser.add_argument("--workers", type=int, default=3)
@@ -70,22 +72,25 @@ def main():
     args = parser.parse_args()
     if len(set(args.seeds)) != len(args.seeds) or args.episodes < 1 or args.workers < 1:
         parser.error("provide distinct seeds, positive episode count and worker count")
+    path = args.checkpoint.resolve(strict=True)
+    del args.checkpoint
     groups = [[scenario("reproduction", seed, args.level, i) for i in range(args.episodes)]
               for seed in args.seeds]
     cases = [case for group in groups for case in group]
     cfg = dict(vars(args), seed=args.seeds[0], deterministic=True, max_delay=20,
-               gru=GRU, checkpoint=BEST.name, source=checkpoint_info(), device="cpu")
-    deviations = ["Published best checkpoint saved at 9.1M steps, not the 7M paper budget",
-                  "Explicit independent seeds, original route files, CPU inference",
+               gru=GRU, checkpoint=path.name, source=checkpoint_info(path), device="cpu")
+    deviations = ["Explicit independent seeds, original route files, CPU inference",
                   "Traffic repetitions for one policy, not independent training runs"]
-    with experiment("darom-eval", cfg, cases, checkpoint=BEST, deviations=deviations) as (directory, manifest):
+    if path == BEST:
+        deviations.append("Published best checkpoint saved at 9.1M steps, not the 7M paper budget")
+    with experiment("darom-eval", cfg, cases, checkpoint=path, deviations=deviations) as (directory, manifest):
         manifest["seeds"]["evaluation"] = args.seeds
         write_json(directory / "run.json", manifest)
         if args.workers == 1 or len(groups) == 1:
-            results = [evaluate_group(directory, cfg, group) for group in groups]
+            results = [evaluate_group(directory, cfg, group, path) for group in groups]
         else:
             with ProcessPoolExecutor(min(args.workers, len(groups)), mp_context=mp.get_context("spawn")) as pool:
-                jobs = [pool.submit(evaluate_group, directory, cfg, group) for group in groups]
+                jobs = [pool.submit(evaluate_group, directory, cfg, group, path) for group in groups]
                 results = [job.result() for job in jobs]
         rows = [row for batch in results for row in batch]
         if [row["sumo"] for row in rows] != [case["sumo"] for case in cases]:
