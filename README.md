@@ -1,6 +1,6 @@
 # Curriculum · SUMO 自动驾驶课程学习
 
-**阶段 1 已通过环境验证。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+**阶段 1 已通过环境验证，阶段 2 已完成[作者权重重评](summaries/darom-hard.md)。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
 ## 运行环境检查
 
@@ -17,6 +17,19 @@ git -C external/DAROM checkout --detach eabd572fc0aece579e5b553bdc7af27a8b81d03a
 ```
 
 [冒烟记录](summaries/smoke.md)包括固定控制输入、跨进程重放和两种 SUMO 接口的一致性检查。运行时保留上游源码原状，通过适配层指定路径、路由与独立的车流、驾驶行为和通信延迟随机流。
+
+## 重评 DAROM 作者权重
+
+下列命令使用同一批 Hard 场景及均匀延迟，先开启、再关闭作者的控制器。每组 3 个独立车流种子，每个种子 500 回合。可用 `--episodes 5 --seeds 11` 做快速检查。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.evaluate --episodes 500 --seeds 101 211 307 --workers 3 --safety
+.\.venv\Scripts\python.exe -m curriculum.evaluate --episodes 500 --seeds 101 211 307 --workers 3 --no-safety
+```
+
+将两次打印的运行目录按开启、关闭顺序传给 `python -m curriculum.compare <on_dir> <off_dir>`。脚本核对场景、权重哈希、环境版本、每个终止事件、汇总值与无干预回合的轨迹。请使用同一虚拟环境执行。
+
+默认使用 libsumo。加 `--backend traci` 可用独立 SUMO 进程复查。自训的同架构权重可通过 `--checkpoint <path.zip>` 评估。加载器只读取策略张量，严格匹配网络结构。默认作者权重另外核对固定 SHA-256。
 
 ## 先看哪些文件
 
