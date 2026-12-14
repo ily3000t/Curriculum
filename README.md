@@ -1,6 +1,6 @@
 # Curriculum · SUMO 自动驾驶课程学习
 
-**阶段 1 已通过环境验证，阶段 2 已完成[作者权重重评](summaries/darom-hard.md)。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+**阶段 1 已通过环境验证，阶段 2 已完成[作者权重重评](summaries/darom-hard.md)与[短预算独立重训](summaries/training-pilot.md)。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
 ## 运行环境检查
 
@@ -31,6 +31,23 @@ git -C external/DAROM checkout --detach eabd572fc0aece579e5b553bdc7af27a8b81d03a
 
 默认使用 libsumo。加 `--backend traci` 可用独立 SUMO 进程复查。自训的同架构权重可通过 `--checkpoint <path.zip>` 评估。加载器只读取策略张量，严格匹配网络结构。默认作者权重另外核对固定 SHA-256。
 
+## 在 Hard 上从头训练
+
+运行 `python -m curriculum.train --steps 1000 --seed 42 --validate-every 500 --validation-episodes 3` 可以检查参数更新、跨进程验证和权重保存。请先激活目标环境，或直接用对应的 Python 可执行文件。
+
+本机 CPU 环境使用 `requirements.txt`。GPU 试跑复用了已有的 Python 3.10、PyTorch 2.5.1 和 CUDA 12.4 环境。以下命令在已有可用 CUDA PyTorch 的前提下，从该解释器创建单独的 GPU 环境。它会继承父环境中可见的包，独立保存本地覆盖版本。先检查 GPU 依赖，再运行 1 万步测试。
+
+```powershell
+python -m venv --system-site-packages .venv/gpu-pilot
+.\.venv\gpu-pilot\Scripts\python.exe -m pip install --ignore-installed --no-deps eclipse-sumo==1.22.0 traci==1.22.0 sumolib==1.22.0 libsumo==1.22.0 stable-baselines3==2.7.0 gymnasium==1.2.1 cloudpickle==3.1.1
+.\.venv\gpu-pilot\Scripts\python.exe -m pip check
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.train --steps 10000 --seed 42 --device cuda --validate-every 2500 --validation-episodes 10
+```
+
+训练和验证都关闭控制器，延迟为 0 至 20 步的均匀分布。验证使用独立进程和固定场景，按到达率、平均回报依次选出 `best.zip`，另存 `final.zip`。`training.jsonl` 保存训练场景、随机流及启动参数，`validation.json` 记录每次验证结果。可把权重路径传给上方重评命令。权重包含优化器状态，未保存完整经验池或仿真现场，无法精确断点续训。
+
+论文预算配置为 `--steps 7000000 --seed 42 --device cuda --validate-every 100000 --validation-episodes 51`。完整预算尚未执行。
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
@@ -50,4 +67,4 @@ git -C external/DAROM checkout --detach eabd572fc0aece579e5b553bdc7af27a8b81d03a
 
 实验入口要求本项目与上游工作树干净，每次自动在 `runs/<run_id>/` 保存 `run.json`、场景种子清单、依赖版本及本地输出。记录完整 SHA、解析后的参数、启动命令、运行状态及偏差。失败时保留错误日志。
 
-第三方源码放在 `external/`，模型、日志与原始输出保存在忽略目录。只提交小型必要汇总到 `summaries/`。当前版本没有可运行的训练入口或实验里程碑标签。
+第三方源码放在 `external/`，模型、日志与原始输出保存在忽略目录。只提交小型必要汇总到 `summaries/`。
