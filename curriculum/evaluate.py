@@ -51,7 +51,9 @@ def evaluate_group(directory, cfg, cases, path=BEST):
             (directory / f"episodes-{seed}.jsonl").open("x", encoding="utf-8") as output:
         policy = load_policy(env, path)
         for case in cases:
-            row = rollout(env, case, lambda obs: policy.predict(obs, deterministic=True)[0])
+            horizon = cfg["probe_horizon"] if case["split"] == "probe" else None
+            row = rollout(env, case, lambda obs: policy.predict(obs, deterministic=True)[0],
+                          probe_horizon=horizon)
             output.write(json.dumps(row, allow_nan=False) + "\n")
             output.flush()
             rows.append(row)

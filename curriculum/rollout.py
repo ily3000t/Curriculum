@@ -10,7 +10,9 @@ def fixed_action(_observation):
     return np.array([1.0, 4.0], dtype=np.float32)
 
 
-def rollout(env, case, policy):
+def rollout(env, case, policy, *, probe_horizon=None):
+    if probe_horizon is not None and (case.get("split") != "probe" or probe_horizon < 1):
+        raise ValueError("Only probes may use a reduced horizon")
     obs, _ = env.reset(options={"case": case})
     trace = hashlib.sha256()
     delays = hashlib.sha256()
@@ -33,9 +35,10 @@ def rollout(env, case, policy):
         delays.update(bytes([delay]))
         total += reward
         interventions += info["intervened"]
-        if terminated or truncated:
-            message = info["message"]
-            if message not in TERMINALS or terminated == truncated or truncated != (message == "Max Steps"):
+        capped = step == probe_horizon and not (terminated or truncated)
+        if terminated or truncated or capped:
+            message = "Probe Horizon" if capped else info["message"]
+            if not capped and (message not in TERMINALS or terminated == truncated or truncated != (message == "Max Steps")):
                 raise ValueError(f"Inconsistent terminal event: {info}")
             trace.update(obs.tobytes())
             jerk = np.diff(velocity, n=2) / 0.1**2
