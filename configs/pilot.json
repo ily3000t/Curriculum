@@ -1,0 +1,10 @@
+{
+  "seeds": [11, 23],
+  "steps": 200000,
+  "interval": 50000,
+  "validation_episodes": 51,
+  "probe_episodes": 10,
+  "probe_horizon": 1500,
+  "save_every": 10000,
+  "device": "cuda"
+}

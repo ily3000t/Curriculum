@@ -1,0 +1,10 @@
+{
+  "seeds": [11],
+  "steps": 240,
+  "interval": 120,
+  "validation_episodes": 1,
+  "probe_episodes": 2,
+  "probe_horizon": 4,
+  "save_every": 100,
+  "device": "cpu"
+}

@@ -71,7 +71,7 @@ class Progress(BaseCallback):
         return True
 
 
-def run(cfg, *, resume=None, pause_after=None):
+def run(cfg, *, resume=None, pause_after=None, pause_file=None):
     validate_config(cfg)
     schedule = Schedule(cfg["method"], cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
     valid = [scenario("validation", cfg["validation_seed"], "hard", i)
@@ -122,7 +122,8 @@ def run(cfg, *, resume=None, pause_after=None):
             def snapshot():
                 progress["durations"] = dict(durations)
                 recovery.save(directory, manifest, model, env, progress)
-                if model.num_timesteps == pause_after or (directory / "PAUSE").exists():
+                if (model.num_timesteps == pause_after or (directory / "PAUSE").exists()
+                        or (pause_file is not None and pause_file.exists())):
                     manifest["status"] = "paused"
                     return True
                 return False
@@ -195,6 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resume", type=Path, help="source run with a verified resume.json")
     parser.add_argument("--pause-after", type=int, help="pause at this absolute training step")
+    parser.add_argument("--pause-file", type=Path, help="additional pause signal for a batch")
     parser.add_argument("--method", choices=METHODS)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--interval", type=int)
@@ -207,6 +209,7 @@ def main():
     options = vars(parser.parse_args())
     resume = options.pop("resume")
     pause_after = options.pop("pause_after")
+    pause_file = options.pop("pause_file")
     options = {k: v for k, v in options.items() if v is not None}
     if resume:
         if options:
@@ -228,7 +231,7 @@ def main():
         parser.error("Pause at a positive training step before the end of the budget")
     if cfg["device"] == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA is unavailable")
-    run(cfg, resume=resume, pause_after=pause_after)
+    run(cfg, resume=resume, pause_after=pause_after, pause_file=pause_file)
 
 
 if __name__ == "__main__":
