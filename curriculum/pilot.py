@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .records import DAROM, REVISION, ROOT, checkout, digest, installed_versions, write_json
+from .report import publish_report
 from .schedule import METHODS
 
 RUNS = ROOT / "runs"
@@ -86,6 +87,7 @@ def execute(directory, batch):
     def publish():
         batch["updated"] = now()
         write_json(directory / "queue.json", batch)
+        publish_report(directory, batch)
 
     cfg = batch["config"]
     pause = directory / "PAUSE"
@@ -189,6 +191,7 @@ def main():
             batch["status"] = "failed"
             batch["launches"][-1]["error"] = traceback.format_exc()
             write_json(directory / "queue.json", batch)
+            publish_report(directory, batch)
             raise
 
 
