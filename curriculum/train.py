@@ -28,22 +28,27 @@ def record(stream, data):
     stream.flush()
 
 
-class HardTraining(gym.Wrapper):
+class TrainingEpisodes(gym.Wrapper):
     """SB3 automatically resets after terminal events. Assign a new case at each reset."""
 
-    def __init__(self, env, directory, seed, journal):
+    def __init__(self, env, directory, seed, journal, *, schedule=None):
         super().__init__(env)
+        self.schedule = schedule
         self.directory, self.train_seed, self.journal = directory, seed, journal
         self.episodes = 0
         self.warmup_steps = 0
         self.outcomes = Counter()
 
     def reset(self, *, seed=None, options=None):
-        case = scenario("train", self.train_seed, "hard", self.episodes)
+        self.level = self.schedule.next_level() if self.schedule is not None else "hard"
+        case = scenario("train", self.train_seed, self.level, self.episodes)
         record(self.journal, {"case": case, "argv": simulation_args(case, self.directory)})
         self.episodes += 1
         self.episode_return, self.length = 0., 0
         result = self.env.reset(options={"case": case})
+        if self.schedule is not None:
+            # Keep SAC warm-up action seeding independent of the chosen traffic level.
+            self.action_space.seed(scenario("train", self.train_seed, "hard", self.episodes-1)["sumo"])
         self.warmup_steps += self.env.session.steps
         return result
 
@@ -51,6 +56,8 @@ class HardTraining(gym.Wrapper):
         obs, reward, terminated, truncated, info = self.env.step(action)
         self.episode_return += reward
         self.length += 1
+        if self.schedule is not None:
+            self.schedule.control[self.level] += 1
         if terminated or truncated:
             outcome = info["message"]
             if outcome not in TERMINALS:
@@ -121,7 +128,7 @@ def run(cfg):
                 (directory / "training.log").open("w") as log, redirect_stdout(log), \
                 open_env(directory, cfg["backend"], False, cfg["delay_mode"]) as raw, \
                 ProcessPoolExecutor(1, mp_context=mp.get_context("spawn")) as pool:
-            env = HardTraining(raw, directory, cfg["seed"], journal)
+            env = TrainingEpisodes(raw, directory, cfg["seed"], journal)
             callback = Validation(directory, cfg, cases, pool)
             model = SAC("MlpPolicy", env, policy_kwargs=policy_kwargs(), seed=cfg["seed"],
                         device=cfg["device"], **cfg["sac"])

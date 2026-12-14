@@ -8,7 +8,7 @@ from unittest.mock import patch
 import gymnasium as gym
 
 from curriculum.records import scenario
-from curriculum.train import HardTraining, SAC_PARAMS
+from curriculum.train import TrainingEpisodes, SAC_PARAMS
 
 
 class Stub(gym.Env):
@@ -24,7 +24,7 @@ class TrainingTest(unittest.TestCase):
     @patch.dict("os.environ", SUMO_HOME="SUMO")
     def test_training_assigns_new_cases_after_autoreset(self):
         journal = io.StringIO()
-        env = HardTraining(Stub(), Path("runs"), 42, journal)
+        env = TrainingEpisodes(Stub(), Path("runs"), 42, journal)
         first, _ = env.reset(seed=42)
         env.step([0, 0])
         second, _ = env.reset()
