@@ -122,7 +122,10 @@ def run(cfg):
                         device=cfg["device"], **cfg["sac"])
             started = time.perf_counter()
             model.learn(total_timesteps=cfg["steps"], callback=callback)
+            if cfg["device"] == "cuda":
+                torch.cuda.synchronize()
             elapsed = time.perf_counter() - started - callback.seconds
+            write_json(directory / "progress.json", dict(steps=model.num_timesteps, updates=model._n_updates))
             path = directory / "final.zip"
             model.save(path)
             callback.validate(path)
@@ -131,6 +134,8 @@ def run(cfg):
             if not all(torch.isfinite(p).all().item() for p in model.policy.parameters()):
                 raise RuntimeError("Non-finite model parameters")
             result = dict(steps=model.num_timesteps, updates=model._n_updates,
+                          peak_gpu_allocated_bytes=(torch.cuda.max_memory_allocated()
+                                                    if cfg["device"] == "cuda" else None),
                           learn_seconds_excluding_validation=elapsed, steps_per_second=model.num_timesteps/elapsed,
                           validation_seconds=callback.seconds, best_step=callback.best_step,
                           completed_training_episodes=sum(env.outcomes.values()), outcomes=env.outcomes,
