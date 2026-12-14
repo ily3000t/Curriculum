@@ -74,6 +74,24 @@ $trainDir = Read-Host '输入 curriculum.train 打印的运行目录'
 .\.venv\gpu-pilot\Scripts\python.exe -m curriculum.calibrate $trainDir --episodes 10 --horizons 300 1500
 ```
 
+## 暂停和恢复课程训练
+
+`curriculum.baseline` 默认每 10,000 个训练控制步及每次中间验证与探测完成后保存恢复点。`progress.json` 每 500 个训练步报告进度，最近一次可恢复的步数以 `resume.json` 为准。仅加载自己在本机生成的快照。独立的 `curriculum.train` 入口仍只保存权重和优化器。
+
+```powershell
+$run = Read-Host '输入 baseline 运行目录'
+New-Item -ItemType File -Path (Join-Path $run 'PAUSE')
+```
+
+到下一个恢复点后，`run.json` 的状态变为 `paused`。若训练已经意外中断，确认进程已退出且有 `resume.json` 后也可恢复。使用原始 Git 提交、同一依赖环境和 SUMO 场景，执行以下命令。配置从源运行继承，恢复结果写入新目录。
+
+```powershell
+$run = Read-Host '输入包含 resume.json 的源运行目录'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.baseline --resume $run
+```
+
+[连续训练与中断恢复的对照](summaries/recovery.md)涵盖真实 SUMO 回合重放、模型参数、优化器、经验池、探测和验证记录。
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
