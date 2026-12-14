@@ -74,6 +74,30 @@ $trainDir = Read-Host '输入 curriculum.train 打印的运行目录'
 .\.venv\gpu-pilot\Scripts\python.exe -m curriculum.calibrate $trainDir --episodes 10 --horizons 300 1500
 ```
 
+## 两种子的四组预实验
+
+[预实验配置](configs/pilot.json)按种子 11、23 依次运行固定 Hard、均匀随机、固定递进和 SFL。每组 20 万预算步，其中 SFL 的训练池探测也扣费。每 5 万步验证 51 个固定 Hard 场景，另含第 0 步。每次探测每档 10 回合，上限 1,500 步。共 8 组，独立最终测试集未启用。
+
+```powershell
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --config configs/pilot.json
+```
+
+只有一个队列能持有本机运行锁。每组都从干净的同一提交启动，训练期间请保留该检出和依赖版本。要先跑短流程，可用 `.\.venv\Scripts\python.exe -m curriculum.pilot --config configs/pilot-smoke.json`。[队列验证记录](summaries/pilot-queue.md)说明了中断位置和预算。
+
+打印的 `Pilot` 目录下，`queue.json` 保存每次启动命令、进程号和运行目录。`report.md` 在任务切换时更新。每个种子的四组都通过核对后，结果才进入 `summary.json`。随时查看最近一次进度记录可用以下命令。
+
+```powershell
+$pilot = Read-Host '输入 Pilot 目录'
+.\.venv\Scripts\python.exe -m curriculum.report $pilot
+```
+
+需要暂停整个队列时，在该目录创建名为 `PAUSE` 的空文件。训练完成下一次快照后退出。确认原进程和训练子进程均已退出，再将该文件改名。意外中断时也可用相同的恢复命令。队列重新核对已完成组，未完成组优先从最近可用快照继续，无快照时从头重跑。GPU 预实验使用以下命令。
+
+```powershell
+$pilot = Read-Host '输入 Pilot 目录'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --resume $pilot
+```
+
 ## 暂停和恢复课程训练
 
 `curriculum.baseline` 默认每 10,000 个训练控制步及每次中间验证与探测完成后保存恢复点。`progress.json` 每 500 个训练步报告进度，最近一次可恢复的步数以 `resume.json` 为准。仅加载自己在本机生成的快照。独立的 `curriculum.train` 入口仍只保存权重和优化器。
