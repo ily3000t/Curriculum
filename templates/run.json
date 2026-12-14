@@ -1,0 +1,49 @@
+{
+  "run_id": null,
+  "purpose": null,
+  "git": {
+    "commit_sha": null,
+    "dirty": null,
+    "patch_path": null,
+    "upstream_url": null,
+    "upstream_sha": null,
+    "upstream_patch_path": null
+  },
+  "command": {
+    "cwd": null,
+    "argv": [],
+    "simulation_argv": [],
+    "non_secret_overrides": {}
+  },
+  "config": {
+    "resolved": {},
+    "scenario_file_hashes": {},
+    "split_manifest_path": null,
+    "split_manifest_sha256": null,
+    "checkpoint_sha256": null
+  },
+  "seeds": {
+    "train": null,
+    "python": null,
+    "numpy": null,
+    "torch": null,
+    "curriculum": null,
+    "episode_seed_manifest_path": null
+  },
+  "environment": {
+    "os": null,
+    "python": null,
+    "sumo": null,
+    "traci": null,
+    "sumolib": null,
+    "gymnasium": null,
+    "stable_baselines3": null,
+    "torch": null,
+    "cuda": null,
+    "device": null,
+    "dependencies_lock_path": null
+  },
+  "status": null,
+  "protocol_deviations": [],
+  "summary_path": null
+}
