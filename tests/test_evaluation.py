@@ -5,6 +5,10 @@ from curriculum.model import checkpoint_info, policy_kwargs, BEST
 
 
 class EvaluationTest(unittest.TestCase):
+    def test_wilson_boundaries_are_exact_for_small_samples(self):
+        self.assertEqual(wilson(0, 3)[0], 0)
+        self.assertEqual(wilson(3, 3)[1], 1)
+
     def test_zero_events_has_nonzero_upper_bound(self):
         lo, hi = wilson(0, 1500)
         self.assertAlmostEqual(lo, 0)

@@ -22,7 +22,7 @@ def wilson(count, n):
     center = p + z*z / (2*n)
     half = z * math.sqrt((p*(1-p) + z*z/(4*n)) / n)
     scale = 1 + z*z / n
-    return [max(0., (center-half)/scale), min(1., (center+half)/scale)]
+    return [0. if count == 0 else (center-half)/scale, 1. if count == n else (center+half)/scale]
 
 
 def summarize(rows):
