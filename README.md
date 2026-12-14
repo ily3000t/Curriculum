@@ -1,6 +1,22 @@
 # Curriculum · SUMO 自动驾驶课程学习
 
-**当前进度：调研与实验设计，待审阅。** 还没有训练结果。建议先研究单车匝道合流，比较不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+**阶段 1 已通过环境验证。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+
+## 运行环境检查
+
+已验证 Windows x64、Python 3.10.16 和本机 SUMO 1.22.0。将 `SUMO_HOME` 指向含 `bin/sumo.exe` 的安装目录。在仓库根目录执行以下 PowerShell 命令。已有上游检出时跳过克隆，先检查版本与本地改动。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+git clone --no-checkout https://github.com/amin-tabrizian/DAROM.git external/DAROM
+git -C external/DAROM checkout --detach eabd572fc0aece579e5b553bdc7af27a8b81d03a
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m curriculum.smoke --seed 11 --episodes 10
+```
+
+[冒烟记录](summaries/smoke.md)包括固定控制输入、跨进程重放和两种 SUMO 接口的一致性检查。运行时保留上游源码原状，通过适配层指定路径、路由与独立的车流、驾驶行为和通信延迟随机流。
 
 ## 先看哪些文件
 
@@ -19,6 +35,6 @@
 
 ## 实验记录
 
-每次训练、评估和冒烟实验都在本地 `runs/<run_id>/` 保存一份填好的 `run.json`。记录完整 SHA、最终解析的参数、启动命令、种子清单、软硬件版本、运行状态及偏差。模板中空值待填，尚未接入自动采集。
+实验入口要求本项目与上游工作树干净，每次自动在 `runs/<run_id>/` 保存 `run.json`、场景种子清单、依赖版本及本地输出。记录完整 SHA、解析后的参数、启动命令、运行状态及偏差。失败时保留错误日志。
 
 第三方源码放在 `external/`，模型、日志与原始输出保存在忽略目录。只提交小型必要汇总到 `summaries/`。当前版本没有可运行的训练入口或实验里程碑标签。
