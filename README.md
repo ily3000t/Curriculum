@@ -1,6 +1,8 @@
 # Curriculum · SUMO 自动驾驶课程学习
 
-**阶段 1 已通过环境验证，阶段 2 已完成[作者权重重评](summaries/darom-hard.md)与[短预算独立重训](summaries/training-pilot.md)。** 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
+
+**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已跑通[四组课程对照](summaries/baseline-smoke.md)，目前只验证流程。
 
 ## 运行环境检查
 
@@ -47,6 +49,21 @@ python -m venv --system-site-packages .venv/gpu-pilot
 训练和验证都关闭控制器，延迟为 0 至 20 步的均匀分布。验证使用独立进程和固定场景，按到达率、平均回报依次选出 `best.zip`，另存 `final.zip`。`training.jsonl` 保存训练场景、随机流及启动参数，`validation.json` 记录每次验证结果。可把权重路径传给上方重评命令。权重包含优化器状态，未保存完整经验池或仿真现场，无法精确断点续训。
 
 论文预算配置为 `--steps 7000000 --seed 42 --device cuda --validate-every 100000 --validation-episodes 51`。完整预算尚未执行。
+
+## 课程机制短跑
+
+先看[四组运行记录](summaries/baseline-smoke.md)。固定同一个训练种子、验证场景和总预算，每次从相同初始化开始。以下 PowerShell 循环逐组运行，避免多个进程同时占用显卡。
+
+```powershell
+foreach ($method in 'hard','uniform','staged','sfl') {
+    .\.venv\gpu-pilot\Scripts\python.exe -m curriculum.baseline --device cuda --steps 4000 --interval 2000 --seed 11 --validation-episodes 5 --probe-episodes 2 --probe-horizon 300 --method $method
+    if ($LASTEXITCODE -ne 0) { throw "Failed: $method" }
+}
+```
+
+将四个打印出的运行目录作为参数传入 `python -m curriculum.audit <dir1> <dir2> <dir3> <dir4>`。脚本校验代码和环境、初始网络参数、场景清单、权重哈希及探测步数，复算验证曲线和归一化面积。每组目录含 `curve.json`、`summary.json`、训练回合日志及每个检查点的原始记录。默认 CPU 环境也可运行，将解释器换成 `.venv\Scripts\python.exe` 并设置 `--device cpu`。
+
+四组分别对应 B0 固定 Hard、B1 均匀随机、B2 按预算分三段递进和 B3 可学习性抽样。B3 在首个区间均匀采样，以后在每个中间检查点用独立训练探测池估计每档 p。选择 p(1−p) 最大的档位，平分时随机破局，混入 20% 均匀采样。探测产生的动作计入总交互预算，不进入经验池。选择的档位从下一个新回合生效。验证使用独立进程，不会重置训练仿真。探测上限只对探测生效，达到上限仍未完成按该次探测失败处理。
 
 ## 先看哪些文件
 
