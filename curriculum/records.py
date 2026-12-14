@@ -5,13 +5,14 @@ import json
 import os
 import platform
 import random
+import re
 import subprocess
 import sys
 import time
 import traceback
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from importlib.metadata import version
+from importlib.metadata import distributions, version
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,12 @@ def checkout(path):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def installed_versions():
+    """Resolve the visible version once, even when a venv shadows a parent package."""
+    names = {re.sub(r"[-_.]+", "-", dist.name).lower() for dist in distributions() if dist.name}
+    return "".join(f"{name}=={version(name)}\n" for name in sorted(names))
 
 
 def write_json(path, data):
@@ -113,11 +120,14 @@ def experiment(purpose, config, cases, *, checkpoint=None, deviations=()):
         manifest["seeds"].update(python=seed, numpy=seed, torch=seed,
                                  episode_seed_manifest_path=inputs.name)
         lock = directory / "requirements.txt"
-        lock.write_bytes(subprocess.check_output([sys.executable, "-m", "pip", "freeze", "--all"]))
+        lock.write_text(installed_versions(), encoding="utf-8")
         env = manifest["environment"]
         env.update(os=platform.platform(), python=platform.python_version(),
                    cuda=torch.version.cuda, device=config.get("device", "cpu"),
                    dependencies_lock_path=lock.name, torch_threads=torch.get_num_threads())
+        if env["device"] == "cuda":
+            env["gpu"] = torch.cuda.get_device_name()
+            env["cudnn"] = torch.backends.cudnn.version()
         for name in ("traci", "sumolib", "libsumo", "torch", "gymnasium", "stable_baselines3"):
             env[name] = version(name)
         env["sumo"] = subprocess.check_output(

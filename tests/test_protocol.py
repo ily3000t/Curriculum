@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from curriculum.records import LEVELS, SPLITS, scenario, simulation_args
+from curriculum.records import LEVELS, SPLITS, installed_versions, scenario, simulation_args
 from curriculum.darom import TERMINALS, VehicleAPI
 from curriculum.rollout import fixed_action, rollout
 import gymnasium as gym
@@ -10,6 +10,13 @@ import numpy as np
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_dependency_snapshot_respects_venv_precedence(self):
+        from types import SimpleNamespace
+        packages = [SimpleNamespace(name=name) for name in ("Foo_BAR", "foo-bar", "foo.bar")]
+        with patch("curriculum.records.distributions", return_value=packages), \
+                patch("curriculum.records.version", return_value="2.1"):
+            self.assertEqual(installed_versions(), "foo-bar==2.1\n")
+
     def test_libsumo_receives_native_acceleration(self):
         from unittest.mock import Mock
         api = Mock()
