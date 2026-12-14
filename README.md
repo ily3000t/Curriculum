@@ -67,6 +67,13 @@ foreach ($method in 'hard','uniform','staged','sfl') {
 
 检查探测上限是否漏计成功，可执行 `python -m curriculum.probe_replay <sfl_dir> --budget 2000`。填写相应 SFL 运行目录与其中一个中间检查点的预算。工具校验原始轨迹后运行到自然终止，记录完整回合的成功数、得分和成本。复核只读取训练探测池，独立保存输出。
 
+要检查选档对探测长度的敏感性，使用 `curriculum.train` 的完整运行目录。下列命令对各检查点使用相同的 30 个训练探测场景，运行到自然终止并复算两个截断上限。[探测成本和选档结果](summaries/probe-calibration.md)将这项离线分析与在线课程训练分开报告。
+
+```powershell
+$trainDir = Read-Host '输入 curriculum.train 打印的运行目录'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.calibrate $trainDir --episodes 10 --horizons 300 1500
+```
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
