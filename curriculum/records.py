@@ -140,8 +140,9 @@ def experiment(purpose, config, cases, *, checkpoint=None, deviations=()):
         write_json(directory / "run.json", manifest)
         print(f"Run: {directory}", flush=True)
         yield directory, manifest
-        manifest["status"] = "completed"
-        manifest["summary_path"] = "summary.json"
+        if manifest["status"] != "paused":
+            manifest["status"] = "completed"
+            manifest["summary_path"] = "summary.json"
     except BaseException:
         manifest["status"] = "failed"
         (directory / "failure.log").write_text(traceback.format_exc(), encoding="utf-8")

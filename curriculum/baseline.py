@@ -8,10 +8,13 @@ import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
+from pathlib import Path
 
 import torch
 from stable_baselines3 import SAC
+from stable_baselines3.common.callbacks import BaseCallback
 
+from . import recovery
 from .darom import open_env
 from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
@@ -30,6 +33,8 @@ def parameter_hash(model):
 
 def validate_config(cfg):
     total, interval = cfg["steps"], cfg["interval"]
+    if cfg.get("save_every", 1) < 1:
+        raise ValueError("Snapshot period must be positive")
     if not 0 < interval <= total or total % interval:
         raise ValueError("Use equal checkpoint intervals that divide the budget")
     if interval <= SAC_PARAMS["learning_starts"] or cfg["validation_episodes"] < 1:
@@ -49,7 +54,24 @@ def probe_cases(cfg, round_index):
             for level in LEVELS for j in range(n)]
 
 
-def run(cfg):
+class Progress(BaseCallback):
+    def __init__(self, directory, schedule):
+        super().__init__()
+        self.path = directory / "progress.json"
+        self.schedule = schedule
+
+    def publish(self):
+        write_json(self.path, dict(training_steps=self.model.num_timesteps,
+                                   probe_steps=self.schedule.probe_steps, budget=self.schedule.spent,
+                                   updates=self.model._n_updates))
+
+    def _on_step(self):
+        if self.num_timesteps % 500 == 0:
+            self.publish()
+        return True
+
+
+def run(cfg, *, resume=None, pause_after=None):
     validate_config(cfg)
     schedule = Schedule(cfg["method"], cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
     valid = [scenario("validation", cfg["validation_seed"], "hard", i)
@@ -62,6 +84,13 @@ def run(cfg):
              "Probe scoring counts an arrival within the configured horizon; all probe steps charged"]
     with experiment("baseline-"+cfg["method"], cfg, cases, deviations=notes) as (directory, manifest):
         ledger = directory / "training.jsonl"
+        state = None
+        if resume:
+            state, progress = recovery.load(resume, directory, manifest)
+            if pause_after is not None and pause_after <= state["steps"]:
+                raise ValueError("Pause target already reached")
+        else:
+            progress = dict(history=[], probe_sim=0, validation_sim=0, durations={})
         manifest["seeds"].update(train=cfg["seed"], validation=cfg["validation_seed"],
                                  curriculum=cfg["curriculum_seed"], training_ledger=ledger.name)
         manifest["command"]["training_argv_ledger"] = ledger.name
@@ -70,7 +99,7 @@ def run(cfg):
             for split, block in (("validation", valid), ("probe", probes.get(t, []))) for case in block]
         write_json(directory / "run.json", manifest)
 
-        with ledger.open("x", encoding="utf-8") as journal, \
+        with ledger.open("a" if resume else "x", encoding="utf-8") as journal, \
                 (directory / "training.log").open("w") as log, redirect_stdout(log), \
                 open_env(directory, cfg["backend"], False, cfg["delay_mode"]) as raw, \
                 ProcessPoolExecutor(1, mp_context=mp.get_context("spawn")) as pool:
@@ -78,9 +107,25 @@ def run(cfg):
             model = SAC("MlpPolicy", env, policy_kwargs=policy_kwargs(), seed=cfg["seed"],
                         device=cfg["device"], **cfg["sac"])
             initial = parameter_hash(model)
-            history = []
-            probe_sim = validation_sim = 0
-            durations = Counter()
+            if state is not None:
+                if progress["initial"] != initial:
+                    raise ValueError("Initial policy mismatch")
+                manifest["resume"]["replayed_simulation_steps"] = recovery.restore(state, model, env)
+                manifest["resume"]["simulation_argv"] = raw.session.args
+                write_json(directory / "run.json", manifest)
+                del state
+            progress["initial"] = initial
+            history = progress["history"]
+            durations = Counter(progress["durations"])
+            monitor = Progress(directory, schedule)
+
+            def snapshot():
+                progress["durations"] = dict(durations)
+                recovery.save(directory, manifest, model, env, progress)
+                if model.num_timesteps == pause_after or (directory / "PAUSE").exists():
+                    manifest["status"] = "paused"
+                    return True
+                return False
 
             def evaluate(kind, t, block, path):
                 start = time.perf_counter()
@@ -90,15 +135,21 @@ def run(cfg):
                 durations[kind] += time.perf_counter()-start
                 return rows
 
-            for t in points:
-                if t:
-                    remaining = t - schedule.spent
-                    if remaining < 1:
-                        raise RuntimeError("Probe budget exhausted the interval")
+            for t in points[len(history):]:
+                if t and schedule.spent >= t:
+                    raise RuntimeError("Probe budget exhausted the interval")
+                while schedule.spent < t:
+                    remaining = min(t - schedule.spent,
+                                    cfg["save_every"] - model.num_timesteps % cfg["save_every"])
+                    if pause_after is not None:
+                        remaining = min(remaining, pause_after - model.num_timesteps)
                     start = time.perf_counter()
                     # Keep replay buffer, optimizers, current episode and global SAC timestep.
-                    model.learn(remaining, reset_num_timesteps=False)
+                    model.learn(remaining, reset_num_timesteps=False, callback=monitor)
                     durations["learning"] += time.perf_counter()-start
+                    monitor.publish()
+                    if schedule.spent < t and snapshot():
+                        return
                 if schedule.spent != t or sum(schedule.control.values()) != model.num_timesteps:
                     raise RuntimeError("Control and probe step accounting mismatch")
                 if model._n_updates != max(0, model.num_timesteps - cfg["sac"]["learning_starts"]):
@@ -108,28 +159,33 @@ def run(cfg):
                 path = directory / f"budget-{t}.zip"
                 model.save(path)
                 rows = evaluate("validation", t, valid, path)
-                validation_sim += sum(row["sim_steps"] for row in rows)
+                progress["validation_sim"] += sum(row["sim_steps"] for row in rows)
                 item = dict(budget=t, training_steps=model.num_timesteps, updates=model._n_updates,
                             probe_steps=schedule.probe_steps, validation=summarize(rows),
                             steps_per_level=dict(schedule.control), starts_per_level=dict(schedule.episodes),
-                            checkpoint_sha256=digest(path))
+                            checkpoint_sha256=digest(path), policy_sha256=parameter_hash(model))
                 if t in probes:
                     batch = evaluate("probe", t, probes[t], path)
-                    probe_sim += sum(row["sim_steps"] for row in batch)
+                    progress["probe_sim"] += sum(row["sim_steps"] for row in batch)
                     item["next_selection"] = schedule.update(batch, cfg["probe_episodes"])
                     item["next_selection"]["outcomes"] = Counter(row["outcome"] for row in batch)
                 history.append(item)
                 write_json(directory / "curve.json", history)
+                if 0 < t < cfg["steps"]:
+                    monitor.publish()
+                    if snapshot():
+                        return
 
             curve = [(x["budget"], x["validation"]["outcomes"]["Arrived"]["fraction"]) for x in history]
             result = dict(method=cfg["method"], initial_policy_sha256=initial, budget=schedule.spent,
                           training_steps=model.num_timesteps, probe_steps=schedule.probe_steps,
                           validation_steps=sum(item["validation"]["steps"] for item in history),
                           simulation_steps=dict(train=env.warmup_steps+model.num_timesteps,
-                                                validation=validation_sim, probe=probe_sim),
+                                                validation=progress["validation_sim"], probe=progress["probe_sim"]),
                           steps_per_level=schedule.control, training_outcomes=env.outcomes,
                           updates=model._n_updates, validation_curve=curve, validation_auc=normalized_area(curve),
-                          final_validation=history[-1]["validation"], seconds=durations)
+                          final_validation=history[-1]["validation"], seconds=durations,
+                          final_policy_sha256=history[-1]["policy_sha256"])
         manifest["config"]["training_ledger_sha256"] = digest(ledger)
         write_json(directory / "summary.json", result)
         print(json.dumps(result, indent=2))
@@ -137,21 +193,42 @@ def run(cfg):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", choices=METHODS, required=True)
-    parser.add_argument("--steps", type=int, required=True)
-    parser.add_argument("--interval", type=int, default=50_000)
-    parser.add_argument("--seed", type=int, default=11)
-    parser.add_argument("--validation-episodes", type=int, default=51)
-    parser.add_argument("--probe-episodes", type=int, default=10)
-    parser.add_argument("--probe-horizon", type=int, default=1500)
-    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
-    args = parser.parse_args()
-    if args.device == "cuda" and not torch.cuda.is_available():
+    parser.add_argument("--resume", type=Path, help="source run with a verified resume.json")
+    parser.add_argument("--pause-after", type=int, help="pause at this absolute training step")
+    parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--steps", type=int)
+    parser.add_argument("--interval", type=int)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--validation-episodes", type=int)
+    parser.add_argument("--probe-episodes", type=int)
+    parser.add_argument("--probe-horizon", type=int)
+    parser.add_argument("--save-every", type=int, help="training steps per snapshot, default 10000")
+    parser.add_argument("--device", choices=["cpu", "cuda"])
+    options = vars(parser.parse_args())
+    resume = options.pop("resume")
+    pause_after = options.pop("pause_after")
+    options = {k: v for k, v in options.items() if v is not None}
+    if resume:
+        if options:
+            parser.error("Resume inherits all settings from the original run")
+        source = json.loads((resume / "run.json").read_text(encoding="utf-8"))
+        cfg = source["config"]["resolved"]
+        if source["purpose"] != "baseline-" + cfg["method"]:
+            parser.error("Resume requires a curriculum baseline run")
+    else:
+        if "steps" not in options or "method" not in options:
+            parser.error("New runs require --method and --steps")
+        cfg = dict(interval=50_000, seed=11, validation_episodes=51, probe_episodes=10,
+                   probe_horizon=1500, save_every=10_000, device="cpu", validation_seed=84,
+                   random_fraction=0.2, delay_mode="uniform", backend="libsumo", safety=False,
+                   max_delay=20, gru=GRU, sac=SAC_PARAMS)
+        cfg.update(options)
+        cfg["curriculum_seed"] = 10_000 + cfg["seed"]
+    if pause_after is not None and not 0 < pause_after < cfg["steps"]:
+        parser.error("Pause at a positive training step before the end of the budget")
+    if cfg["device"] == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA is unavailable")
-    cfg = dict(vars(args), validation_seed=84, curriculum_seed=10_000+args.seed,
-               random_fraction=0.2, delay_mode="uniform", backend="libsumo", safety=False,
-               max_delay=20, gru=GRU, sac=SAC_PARAMS)
-    run(cfg)
+    run(cfg, resume=resume, pause_after=pause_after)
 
 
 if __name__ == "__main__":
