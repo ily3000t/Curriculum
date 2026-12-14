@@ -35,6 +35,7 @@ class HardTraining(gym.Wrapper):
         super().__init__(env)
         self.directory, self.train_seed, self.journal = directory, seed, journal
         self.episodes = 0
+        self.warmup_steps = 0
         self.outcomes = Counter()
 
     def reset(self, *, seed=None, options=None):
@@ -42,7 +43,9 @@ class HardTraining(gym.Wrapper):
         record(self.journal, {"case": case, "argv": simulation_args(case, self.directory)})
         self.episodes += 1
         self.episode_return, self.length = 0., 0
-        return self.env.reset(options={"case": case})
+        result = self.env.reset(options={"case": case})
+        self.warmup_steps += self.env.session.steps
+        return result
 
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
@@ -73,7 +76,8 @@ class Validation(BaseCallback):
         target.mkdir()
         rows = self.pool.submit(evaluate_group, target, self.cfg, self.cases, checkpoint).result()
         metrics = summarize(rows)
-        entry = dict(steps=self.num_timesteps, checkpoint_sha256=digest(checkpoint), metrics=metrics)
+        entry = dict(steps=self.num_timesteps, checkpoint_sha256=digest(checkpoint), metrics=metrics,
+                     simulation_steps=sum(row["sim_steps"] for row in rows))
         self.history.append(entry)
         write_json(self.directory / "validation.json", self.history)
         score = metrics["outcomes"]["Arrived"]["fraction"], metrics["reward"]
@@ -94,6 +98,7 @@ class Validation(BaseCallback):
 
 
 def run(cfg):
+    cfg_start = time.perf_counter()
     cases = [scenario("validation", cfg["validation_seed"], "hard", i)
              for i in range(cfg["validation_episodes"])]
     notes = ["Independent training, fixed validation cases in a separate process",
@@ -120,6 +125,9 @@ def run(cfg):
             callback = Validation(directory, cfg, cases, pool)
             model = SAC("MlpPolicy", env, policy_kwargs=policy_kwargs(), seed=cfg["seed"],
                         device=cfg["device"], **cfg["sac"])
+            if cfg["device"] == "cuda":
+                torch.cuda.synchronize()
+                torch.cuda.reset_peak_memory_stats()
             started = time.perf_counter()
             model.learn(total_timesteps=cfg["steps"], callback=callback)
             if cfg["device"] == "cuda":
@@ -134,6 +142,12 @@ def run(cfg):
             if not all(torch.isfinite(p).all().item() for p in model.policy.parameters()):
                 raise RuntimeError("Non-finite model parameters")
             result = dict(steps=model.num_timesteps, updates=model._n_updates,
+                          training_simulation_steps=model.num_timesteps + env.warmup_steps,
+                          validation_simulation_steps=sum(item["simulation_steps"] for item in callback.history),
+                          validation_control_steps=sum(item["metrics"]["steps"] for item in callback.history),
+                          validation_runs=len(callback.history),
+                          training_episodes_started=env.episodes,
+                          setup_seconds=started-cfg_start,
                           peak_gpu_allocated_bytes=(torch.cuda.max_memory_allocated()
                                                     if cfg["device"] == "cuda" else None),
                           learn_seconds_excluding_validation=elapsed, steps_per_second=model.num_timesteps/elapsed,

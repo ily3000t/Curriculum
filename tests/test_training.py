@@ -2,6 +2,7 @@ import io
 import json
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import gymnasium as gym
@@ -12,6 +13,7 @@ from curriculum.train import HardTraining, SAC_PARAMS
 
 class Stub(gym.Env):
     def reset(self, **kwargs):
+        self.session = SimpleNamespace(steps=101)
         return kwargs["options"]["case"], {}
 
     def step(self, action):
@@ -30,6 +32,7 @@ class TrainingTest(unittest.TestCase):
         self.assertEqual([first, second], [log[0]["case"], log[2]["case"]])
         self.assertEqual(log[1]["outcome"], "Arrived")
         self.assertEqual(first["split"], "train")
+        self.assertEqual(env.warmup_steps, 202)
         self.assertNotEqual(first["sumo"], second["sumo"])
         self.assertNotEqual(first["sumo"], scenario("validation", 42, "hard", 0)["sumo"])
 
