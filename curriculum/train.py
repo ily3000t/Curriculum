@@ -36,13 +36,17 @@ class TrainingEpisodes(gym.Wrapper):
         self.schedule = schedule
         self.directory, self.train_seed, self.journal = directory, seed, journal
         self.episodes = 0
+        self.replay_level = None
         self.warmup_steps = 0
         self.outcomes = Counter()
 
     def reset(self, *, seed=None, options=None):
-        self.level = self.schedule.next_level() if self.schedule is not None else "hard"
+        self.level = self.replay_level or (self.schedule.next_level() if self.schedule else "hard")
         case = scenario("train", self.train_seed, self.level, self.episodes)
-        record(self.journal, {"case": case, "argv": simulation_args(case, self.directory)})
+        if self.replay_level is None:
+            record(self.journal, {"case": case, "argv": simulation_args(case, self.directory)})
+        self.replay_level = None
+        self.actions = []
         self.episodes += 1
         self.episode_return, self.length = 0., 0
         result = self.env.reset(options={"case": case})
@@ -53,6 +57,8 @@ class TrainingEpisodes(gym.Wrapper):
         return result
 
     def step(self, action):
+        if self.schedule is not None:
+            self.actions.append(action.copy())
         obs, reward, terminated, truncated, info = self.env.step(action)
         self.episode_return += reward
         self.length += 1
