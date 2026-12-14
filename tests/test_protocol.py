@@ -3,13 +3,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 from curriculum.records import LEVELS, SPLITS, scenario, simulation_args
-from curriculum.darom import TERMINALS
+from curriculum.darom import TERMINALS, VehicleAPI
 from curriculum.rollout import fixed_action, rollout
 import gymnasium as gym
 import numpy as np
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_libsumo_receives_native_acceleration(self):
+        from unittest.mock import Mock
+        api = Mock()
+        a = np.float32(-1.29)
+        VehicleAPI(api).setAcceleration("ego", a, 1)
+        received = api.setAcceleration.call_args.args[1]
+        self.assertIs(type(received), float)
+        self.assertEqual(received, a)
+
     def test_splits_and_levels(self):
         seen = set()
         for split in SPLITS:

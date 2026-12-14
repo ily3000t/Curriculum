@@ -33,6 +33,19 @@ class LocalNumpy:
         return getattr(np, key)
 
 
+class VehicleAPI:
+    """The libsumo C++ binding rejects numpy.float32 for a double parameter."""
+
+    def __init__(self, vehicle):
+        self.vehicle = vehicle
+
+    def __getattr__(self, key):
+        return getattr(self.vehicle, key)
+
+    def setAcceleration(self, vehicle, acceleration, duration):
+        return self.vehicle.setAcceleration(vehicle, float(acceleration), duration)
+
+
 class Session:
     """Override only process startup, teardown and instrumentation for upstream TraCI."""
 
@@ -44,6 +57,7 @@ class Session:
         else:
             raise ValueError(backend)
         self.api = api
+        self.vehicle = VehicleAPI(api.vehicle)
         self.open = False
 
     def __getattr__(self, key):
