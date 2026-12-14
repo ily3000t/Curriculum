@@ -1,7 +1,7 @@
 import unittest
 
 from curriculum.evaluate import summarize, wilson
-from curriculum.model import checkpoint_info, BEST
+from curriculum.model import checkpoint_info, policy_kwargs, BEST
 
 
 class EvaluationTest(unittest.TestCase):
@@ -25,3 +25,4 @@ class EvaluationTest(unittest.TestCase):
     @unittest.skipUnless(BEST.is_file(), "requires pinned DAROM")
     def test_checkpoint_metadata(self):
         self.assertEqual(checkpoint_info()["num_timesteps"], 9_100_000)
+        self.assertEqual(policy_kwargs()["features_extractor_class"].__name__, "DelayAwareGRUEncoder")

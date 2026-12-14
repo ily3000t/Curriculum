@@ -6,7 +6,7 @@ import zipfile
 
 import torch
 
-from .darom import load_modules
+from .darom import upstream_module
 from .records import DAROM, digest
 
 BEST = DAROM / "models" / "GRU-uniform-delay" / "GRU-uniform-delay_best.zip"
@@ -16,9 +16,8 @@ GRU = dict(act_dim=2, hist_len=21, delay_dim=1, features_dim=128, gru_hidden=64)
 
 
 def policy_kwargs():
-    load_modules()
-    from src.delay_encoder import DelayAwareGRUEncoder
-    return dict(features_extractor_class=DelayAwareGRUEncoder, features_extractor_kwargs=GRU.copy())
+    encoder = upstream_module("delay_encoder").DelayAwareGRUEncoder
+    return dict(features_extractor_class=encoder, features_extractor_kwargs=GRU.copy())
 
 
 def checkpoint_info():

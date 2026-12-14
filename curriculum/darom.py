@@ -1,6 +1,7 @@
 """Bind the original DAROM environment to one seeded SUMO session per process."""
 
 import hashlib
+import importlib
 import os
 import sys
 from contextlib import contextmanager
@@ -14,15 +15,23 @@ TERMINALS = ("Arrived", "Collision", "Max Steps", "Emergency Stopping")
 _BINDINGS = None
 
 
+def upstream_module(name):
+    # DAROM uses a namespace package, resolved from sys.path on every import.
+    sys.path.insert(0, str(DAROM))
+    try:
+        module = importlib.import_module(f"src.{name}")
+        if not os.path.samefile(module.__file__, DAROM / "src" / f"{name}.py"):
+            raise ImportError(f"Unexpected module path for src.{name}")
+        return module
+    finally:
+        sys.path.pop(0)
+
+
 def load_modules():
     global _BINDINGS
     if _BINDINGS is None:
-        sys.path.insert(0, str(DAROM))
-        try:
-            from src import merging, safety_controller, utils, wrapper
-        finally:
-            sys.path.pop(0)
-        _BINDINGS = merging, safety_controller, utils, wrapper
+        _BINDINGS = tuple(upstream_module(name) for name in
+                          ("merging", "safety_controller", "utils", "wrapper"))
     return _BINDINGS
 
 
