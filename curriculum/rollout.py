@@ -10,9 +10,13 @@ def fixed_action(_observation):
     return np.array([1.0, 4.0], dtype=np.float32)
 
 
-def rollout(env, case, policy, *, probe_horizon=None):
+def rollout(env, case, policy, *, probe_horizon=None, reference_probe=None):
     if probe_horizon is not None and (case.get("split") != "probe" or probe_horizon < 1):
         raise ValueError("Only probes may use a reduced horizon")
+    if reference_probe is not None and (
+            probe_horizon is not None or case.get("split") != "probe" or
+            reference_probe["steps"] < 1 or any(reference_probe[k] != v for k, v in case.items())):
+        raise ValueError("Full probe replay requires the original scenario")
     obs, _ = env.reset(options={"case": case})
     trace = hashlib.sha256()
     delays = hashlib.sha256()
@@ -35,6 +39,17 @@ def rollout(env, case, policy, *, probe_horizon=None):
         delays.update(bytes([delay]))
         total += reward
         interventions += info["intervened"]
+        if reference_probe is not None and step <= reference_probe["steps"]:
+            if step == reference_probe["steps"]:
+                prefix = trace.copy()
+                prefix.update(obs.tobytes())
+                event = info["message"] if terminated or truncated else "Probe Horizon"
+                if (event != reference_probe["outcome"] or
+                        delays.hexdigest() != reference_probe["delays"] or
+                        prefix.hexdigest() != reference_probe["trajectory"]):
+                    raise RuntimeError("Probe prefix mismatch")
+            elif terminated or truncated:
+                raise RuntimeError("Probe ended before reference prefix")
         capped = step == probe_horizon and not (terminated or truncated)
         if terminated or truncated or capped:
             message = "Probe Horizon" if capped else info["message"]
