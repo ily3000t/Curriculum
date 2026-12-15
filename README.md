@@ -2,7 +2,7 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)已完成跨延迟复核，在线应用证据尚不足，4B 未启动。
+**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。尚未验证重练收益，4B 未启动。
 
 ## 运行环境检查
 
@@ -130,6 +130,17 @@ $diagnostic = Read-Host '输入上一步打印的 stage4a-delay 目录'
 ```
 
 原始 B0 由训练提交 `51468a3` 的 `configs/pilot.json` 生成。新机器需先按该历史提交的说明生成独立预实验或使用原始目录。重训得到的权重不保证与原件逐位相同。
+
+## 阶段 4A.1　训练碰撞筛选
+
+使用上节同一预实验目录与两次 Hard 训练的日志、权重，无需先运行 4A。按[筛选协议](docs/stage-4a1.md)重放第 10 万和 15 万步前的训练场景。第一条 Python 命令运行 SUMO，第二条核验原始记录并计算筛选费用与均匀抽样期望。见[结果和局限](summaries/stage-4a1.md)。
+
+```powershell
+$pilot = 'runs/20261214T143255.491653Z-pilot'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.stage4a1 $pilot --workers 4
+$replay = Read-Host '输入上一步打印的 stage4a1-replay 目录'
+.\.venv\Scripts\python.exe -m curriculum.screening $replay
+```
 
 ## 先看哪些文件
 
