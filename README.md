@@ -2,7 +2,7 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。尚未验证重练收益，4B 未启动。
+**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。[阶段 4B](summaries/stage-4b.md)已接入两种重练采样器并完成短程验收。4C 尚未启动，重练收益待验证。
 
 ## 运行环境检查
 
@@ -141,6 +141,24 @@ $pilot = 'runs/20261214T143255.491653Z-pilot'
 $replay = Read-Host '输入上一步打印的 stage4a1-replay 目录'
 .\.venv\Scripts\python.exe -m curriculum.screening $replay
 ```
+
+## 阶段 4B　在线筛选与重练
+
+`m1` 对经当期策略重放仍碰撞的场景等概率重练，`m2` 对上期到达的候选赋予两倍抽样权重。两组都只读取本次训练日志，均从头训练。筛选从交互预算扣费。具体规则见[阶段协议](docs/stage-4b.md)，试跑、恢复和局限见[验收记录](summaries/stage-4b.md)。
+
+使用已配置的 GPU 环境，以下命令复跑两组 8,000 步检查。另一组短程检查将种子、总预算、间隔和保存周期依次换为 23、5600、1400、700。每次的 `--steps` 必须等于四倍 `--interval`。原四组基线队列保持不变。
+
+```powershell
+$python = '.\.venv\gpu-pilot\Scripts\python.exe'
+foreach ($method in @('m1','m2')) {
+    & $python -m curriculum.baseline --method $method --device cuda --seed 42 --steps 8000 --interval 2000 --validation-episodes 1 --save-every 1000
+    if ($LASTEXITCODE -ne 0) { throw "Training failed for $method" }
+}
+$run = Read-Host '输入任一已完成的运行目录'
+.\.venv\Scripts\python.exe -m curriculum.audit $run
+```
+
+`curve.json` 记录每个检查点的训练步与已花费筛选步，`screen` 记录随后一轮筛选的开销和入池原因，`exposure` 记录新车流、重练及其中退步场景的累计回合数和重练控制步。运行记录保留在 `runs/`。
 
 ## 先看哪些文件
 
