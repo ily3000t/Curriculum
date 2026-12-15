@@ -1,12 +1,16 @@
-"""Check four completed runs for matching settings and rebuild their validation curves."""
+"""Rebuild one training run or compare the original four matched baselines."""
 
 import argparse
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
+
 from .evaluate import summarize
 from .records import LEVELS, digest, scenario
+from .retention import RETENTION, Retention, collisions, screen
 from .schedule import METHODS, Schedule, normalized_area
 
 
@@ -23,11 +27,68 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def check_screen(path, config, training, item):
+    cfg = config["resolved"]
+    cut = item["budget"]
+    folder = path / f"screen-{cut}"
+    ledger = folder / f"episodes-{cfg['seed']}.jsonl"
+    commands = folder / "commands.jsonl"
+    require(digest(commands) == config["screening_commands_sha256"][f"screen-{cut}/commands.jsonl"],
+            "Screening command log changed")
+    rows, calls = lines(ledger), lines(commands)
+    require(len(rows) == len(calls), "Missing screening calls")
+    initial = {}
+    pairs = iter(zip(rows, calls))
+
+    def evaluate(case):
+        pair = next(pairs, None)
+        require(pair is not None, "Missing screening result")
+        row, call = pair
+        argv = call["argv"]
+        require(call["case"] == case and all(row[k] == v for k, v in case.items())
+                and argv[argv.index("--seed") + 1] == str(case["sumo"])
+                and row["interventions"] == 0 and 0 < row["steps"] <= row["sim_steps"] <= 2010,
+                "Screening case or charge mismatch")
+        require(initial.setdefault(case["sumo"], row["initial_observation"]) == row["initial_observation"],
+                "Changed traffic in policy pair")
+        delays = np.random.RandomState(case["delay"]).randint(0, 21, row["steps"])
+        require(hashlib.sha256(delays.astype("u1").tobytes()).hexdigest() == row["delays"],
+                "Screening delay mismatch")
+        return row
+
+    cases = collisions(training, cfg["seed"], item["training_steps"], cfg["retention"]["window"])
+    result = screen(cfg, cut, cases, evaluate)
+    require(next(pairs, None) is None and dict(result, ledger_sha256=digest(ledger)) == item["screen"],
+            "Unexpected calls or screening decision")
+    return result
+
+
+def check_exposure(training, episodes, item):
+    through = item["training_steps"]
+    consumed = 0
+    counts = dict(fresh=0, rehearsals=0, regressions=0, rehearsal_steps=0)
+    for i, (_, steps) in enumerate(episodes):
+        if not through or consumed > through:
+            break
+        case = training[2 * i]["case"]
+        if "rehearsal" in case:
+            counts["rehearsals"] += 1
+            counts["regressions"] += int(case["regression"])
+            counts["rehearsal_steps"] += min(steps, through - consumed)
+        else:
+            counts["fresh"] += 1
+        consumed += steps
+    require(counts == item["exposure"] and
+            counts["fresh"] + counts["rehearsals"] == item["starts_per_level"].get("hard", 0),
+            "Rehearsal exposure mismatch")
+
+
 def audit(path):
     metadata = read(path / "run.json")
     config = metadata["config"]
     cfg = config["resolved"]
     method = cfg["method"]
+    adaptive = method in RETENTION
     require(metadata["status"] == "completed" and metadata["purpose"] == "baseline-" + method,
             "Incomplete or incompatible run")
     summary = read(path / "summary.json")
@@ -55,9 +116,10 @@ def audit(path):
         case = training[index]["case"]
         level = case["level"]
         starts[level] += 1
-        require(case == scenario("train", cfg["seed"], level, index // 2), "Unexpected train scenario")
+        if not adaptive:
+            require(case == scenario("train", cfg["seed"], level, index // 2), "Unexpected train scenario")
         if index + 1 < len(training):
-            require(training[index + 1]["index"] == case["index"], "Broken episode ordering")
+            require(training[index + 1]["index"] == index // 2, "Broken episode ordering")
             steps = training[index + 1]["steps"]
         else:
             steps = expected - sum(controls.values())
@@ -71,7 +133,13 @@ def audit(path):
     require(curve[-1]["updates"] == summary["updates"] and
             curve[-1]["validation"] == summary["final_validation"] and
             Counter(curve[-1]["steps_per_level"]) == controls, "Final checkpoint mismatch")
-    schedule = Schedule(method, cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
+
+    def new_schedule():
+        if adaptive:
+            return Retention(cfg)
+        return Schedule(method, cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
+
+    schedule = new_schedule()
     points = []
     used = []
     selections = []
@@ -87,6 +155,13 @@ def audit(path):
         metrics = summarize(rows)
         require(metrics == item["validation"], "Inconsistent validation results")
         points.append([step, metrics["outcomes"]["Arrived"]["fraction"]])
+        if adaptive:
+            check_exposure(training, episodes, item)
+            require(("screen" in item) == (step in cfg["retention"]["cuts"]), "Unexpected screening grid")
+            if "screen" in item:
+                report = check_screen(path, config, training, item)
+                schedule.probe_steps += report["steps"]
+                selections.append((item["training_steps"], report))
         if method == "sfl" and 0 < step < cfg["steps"]:
             batch = lines(path / f"probe-{step}" / f"episodes-{cfg['seed']}.jsonl")
             require(all(0 < row["steps"] <= cfg["probe_horizon"] for row in batch), "Invalid probe cost")
@@ -103,17 +178,30 @@ def audit(path):
             "Learning curve mismatch")
     # SB3 resets a terminal episode before handing the checkpoint back to the
     # sampler. A reset exactly at a boundary still uses the preceding scores.
-    replay = Schedule(method, cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
+    replay = new_schedule()
     updates = iter(selections)
     pending = next(updates, None)
     consumed = 0
-    for level, steps in episodes:
+    for episode, (level, steps) in enumerate(episodes):
         while pending and pending[0] < consumed:
-            replay.update(pending[1], cfg["probe_episodes"])
+            if adaptive:
+                replay.refresh(pending[1])
+            else:
+                replay.update(pending[1], cfg["probe_episodes"])
             pending = next(updates, None)
-        require(replay.next_level() == level, f"Sampler replay mismatch at step {consumed}")
+        case = replay.next_case(cfg["seed"], episode)
+        require(case == training[2 * episode]["case"], f"Sampler replay mismatch at step {consumed}")
+        if "rehearsal" in case:
+            replay.memory["rehearsal_steps"] += steps
         replay.control[level] += steps
         consumed += steps
+    if adaptive:
+        exposure = replay.exposure()
+        require(exposure == summary["exposure"] == curve[-1]["exposure"] and
+                exposure["rehearsals"] * 10 <= len(episodes) and schedule.probe_steps * 10 <= cfg["steps"],
+                "Invalid rehearsal or screening totals")
+        require(sum(r["simulation_steps"] for _, r in selections) == summary["simulation_steps"]["probe"],
+                "Missing screening simulation steps")
     shared = dict(git=metadata["git"], environment=metadata["environment"],
                   dependencies=digest(path / metadata["environment"]["dependencies_lock_path"]),
                   settings={k: v for k, v in cfg.items() if k != "method"},
@@ -140,5 +228,8 @@ def compare(paths):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directories", type=Path, nargs=4)
-    print(json.dumps(compare(parser.parse_args().directories), indent=2))
+    parser.add_argument("directories", type=Path, nargs="+", help="one training run or all four baselines")
+    paths = parser.parse_args().directories
+    if len(paths) not in (1, 4):
+        parser.error("Specify one run or the four baselines")
+    print(json.dumps(audit(paths[0])[1] if len(paths) == 1 else compare(paths), indent=2))

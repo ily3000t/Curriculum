@@ -12,6 +12,8 @@ import torch
 from stable_baselines3 import SAC
 
 from curriculum.recovery import load, restore, save
+from curriculum.retention import Retention, protocol
+from curriculum.records import simulation_args
 from curriculum.schedule import Schedule
 from curriculum.train import TrainingEpisodes
 
@@ -72,6 +74,33 @@ class RecoveryTests(unittest.TestCase):
                 for a, b in zip(model.policy.parameters(), new.policy.parameters()):
                     self.assertTrue(torch.equal(a, b))
                 np.testing.assert_array_equal(model.replay_buffer.actions, new.replay_buffer.actions)
+
+    def test_resume_inside_rehearsal_preserves_source_rng_and_remaining_slots(self):
+        def build():
+            model, env = agent(self.root)
+            env.schedule = Retention(dict(method="m2", steps=800, interval=200,
+                                          curriculum_seed=19, retention=protocol("m2", 800, 200)))
+            return model, env
+
+        model, env = build()
+        model.learn(4)
+        original = json.loads(env.journal.getvalue().splitlines()[0])["case"]
+        env.schedule.refresh(dict(cut=400, steps=23, pool=[dict(index=0, previous="Arrived")]))
+        model.learn(42, reset_num_timesteps=False)
+        self.assertEqual(env.case["rehearsal"], 11)
+        self.assertEqual(env.case["sumo"], original["sumo"])
+        self.assertNotEqual(simulation_args(original, self.root), simulation_args(env.case, self.root))
+        save(self.root, self.meta, model, env, self.progress)
+        new, other = build()
+        state, _ = load(self.root, self.dest, self.meta)
+        restore(state, new, other)
+        self.assertEqual(other.journal.getvalue(), "")
+        self.assertEqual(other.case, env.case)
+        self.assertEqual(other.schedule.memory, env.schedule.memory)
+        self.assertEqual(other.schedule.memory["rehearsal_steps"], 2)
+        for schedule in (env.schedule, other.schedule):
+            self.assertEqual(schedule.next_case(11, 12)["index"], 11)
+        self.assertEqual(env.schedule.rng.bit_generator.state, other.schedule.rng.bit_generator.state)
 
     def test_identity_prefix_and_corrupt_snapshot(self):
         model, env = agent(self.root)

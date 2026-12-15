@@ -37,14 +37,18 @@ class TrainingEpisodes(gym.Wrapper):
         self.directory, self.train_seed, self.journal = directory, seed, journal
         self.episodes = 0
         self.replay_level = None
+        self.case = None
         self.warmup_steps = 0
         self.outcomes = Counter()
 
     def reset(self, *, seed=None, options=None):
-        self.level = self.replay_level or (self.schedule.next_level() if self.schedule else "hard")
-        case = scenario("train", self.train_seed, self.level, self.episodes)
-        if self.replay_level is None:
+        if self.replay_level is not None:
+            case = self.case or scenario("train", self.train_seed, self.replay_level, self.episodes)
+        else:
+            case = (self.schedule.next_case(self.train_seed, self.episodes) if self.schedule else
+                    scenario("train", self.train_seed, "hard", self.episodes))
             record(self.journal, {"case": case, "argv": simulation_args(case, self.directory)})
+        self.case, self.level = case, case["level"]
         self.replay_level = None
         self.actions = []
         self.episodes += 1
@@ -64,6 +68,8 @@ class TrainingEpisodes(gym.Wrapper):
         self.length += 1
         if self.schedule is not None:
             self.schedule.control[self.level] += 1
+            if "rehearsal" in self.case:
+                self.schedule.memory["rehearsal_steps"] += 1
         if terminated or truncated:
             outcome = info["message"]
             if outcome not in TERMINALS:

@@ -69,13 +69,16 @@ def scenario(split, seed, level, index):
 
 def simulation_args(case, directory):
     files = DAROM / "sumo_files"
+    suffix = f"-repeat-{case['rehearsal']}" if "rehearsal" in case else ""
+    if case.get("phase") == "stage4b":
+        suffix = f"-policy-{case['checkpoint']}"
     return [
         str(Path(os.environ["SUMO_HOME"]) / "bin" / ("sumo.exe" if os.name == "nt" else "sumo")),
         "-c", str(files / "mergingP.sumocfg"),
         "--route-files", str(files / f"mergingP_{case['level']}.rou.xml"),
         "--seed", str(case["sumo"]), "--step-length", "0.1", "--no-step-log",
         "--collision.check-junctions", "--collision.action", "remove",
-        "--tripinfo-output", str(directory / f"tripinfo-{case['sumo']}.xml"), "-Q",
+        "--tripinfo-output", str(directory / f"tripinfo-{case['sumo']}{suffix}.xml"), "-Q",
     ]
 
 
