@@ -2,7 +2,7 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已跑通[四组课程对照](summaries/baseline-smoke.md)，目前只验证流程。
+**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)已完成跨延迟复核，在线应用证据尚不足，4B 未启动。
 
 ## 运行环境检查
 
@@ -115,6 +115,21 @@ $run = Read-Host '输入包含 resume.json 的源运行目录'
 ```
 
 [连续训练与中断恢复的对照](summaries/recovery.md)涵盖真实 SUMO 回合重放、模型参数、优化器、经验池、探测和验证记录。
+
+## 阶段 4A　跨延迟退步诊断
+
+在[配对设计](docs/stage-4a.md)中，冻结两次 B0 训练的 8 份权重。按同一车流的第一条延迟筛选，再用另外两条复核。见[复核结果](summaries/stage-4a.md)。没有重新训练或启用最终测试集。
+
+下列命令在项目根目录执行。第一步使用原始预实验的本地目录、两次 Hard 训练目录及其日志与权重。使用相同环境时可重算全部 1,536 个回合。第二步读取采集目录与原始权重，复算分组、重采样区间和探测成本，不启动新仿真。
+
+```powershell
+$pilot = 'runs/20261214T143255.491653Z-pilot'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.stage4a $pilot --workers 4
+$diagnostic = Read-Host '输入上一步打印的 stage4a-delay 目录'
+.\.venv\Scripts\python.exe -m curriculum.replication $diagnostic
+```
+
+原始 B0 由训练提交 `51468a3` 的 `configs/pilot.json` 生成。新机器需先按该历史提交的说明生成独立预实验或使用原始目录。重训得到的权重不保证与原件逐位相同。
 
 ## 先看哪些文件
 
