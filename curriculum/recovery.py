@@ -24,7 +24,8 @@ def capture(model, env):
         last_obs=torch.from_numpy(model._last_obs),
         buffer={k: torch.from_numpy(getattr(replay, k)[:replay.size()]) for k in BUFFER_FIELDS},
         actions=torch.from_numpy(np.asarray(env.actions, dtype=np.float32)),
-        level=env.level, episodes=env.episodes, outcomes=dict(env.outcomes),
+        level=env.level, active_case=env.case, memory=getattr(schedule, "memory", None),
+        episodes=env.episodes, outcomes=dict(env.outcomes),
         episode_return=float(env.episode_return), warmup=env.warmup_steps,
         top=schedule.top, probes=schedule.probe_steps, control=dict(schedule.control),
         starts=dict(schedule.episodes), sampler=schedule.rng.bit_generator.state,
@@ -59,6 +60,7 @@ def restore(state, model, env):
 
     env.episodes = state["episodes"] - 1
     env.replay_level = state["level"]
+    env.case = state["active_case"]
     vec = model.get_env()
     obs = vec.reset()
     actions = state["actions"].numpy()
@@ -77,6 +79,8 @@ def restore(state, model, env):
     env.warmup_steps = state["warmup"]
     env.outcomes = Counter(state["outcomes"])
     schedule = env.schedule
+    if state["memory"] is not None:
+        schedule.memory = state["memory"]
     schedule.top = state["top"]
     schedule.probe_steps = state["probes"]
     schedule.control = Counter(state["control"])

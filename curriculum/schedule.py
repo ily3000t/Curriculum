@@ -4,7 +4,7 @@ from collections import Counter
 
 import numpy as np
 
-from .records import LEVELS
+from .records import LEVELS, scenario
 
 METHODS = ("hard", "uniform", "staged", "sfl")
 
@@ -44,6 +44,9 @@ class Schedule:
             level = choices[int(self.rng.integers(len(choices)))]
         self.episodes[level] += 1
         return level
+
+    def next_case(self, seed, episode):
+        return scenario("train", seed, self.next_level(), episode)
 
     def update(self, rows, n):
         """Only accept balanced, complete probe batches isolated from validation."""
