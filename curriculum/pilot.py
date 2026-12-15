@@ -1,4 +1,4 @@
-"""Sequential four-arm development runs with per-seed audits and restartable state."""
+"""Sequential development runs with per-seed audits and restartable state."""
 
 import argparse
 import json
@@ -41,14 +41,29 @@ def exclusive(path):
         yield
 
 
+def options(cfg):
+    if cfg.get("study") == "stage4c":
+        return ("steps", "interval", "validation_episodes", "save_every")
+    return OPTIONS
+
+
 def plan(cfg):
-    if (set(cfg) != {*OPTIONS, "device", "seeds"} or cfg["device"] not in ("cpu", "cuda")
-            or any(type(cfg[k]) is not int or cfg[k] < 1 for k in OPTIONS)):
+    stage4c = cfg.get("study") == "stage4c"
+    keys = {*options(cfg), "device", "seeds"}
+    if stage4c:
+        keys.add("study")
+    if (set(cfg) != keys or cfg["device"] not in ("cpu", "cuda")
+            or any(type(cfg[k]) is not int or cfg[k] < 1 for k in options(cfg))):
         raise ValueError("Invalid pilot options")
     seeds = cfg["seeds"]
     if (not seeds or len(set(seeds)) != len(seeds)
             or any(type(s) is not int or not 0 <= s <= 999 for s in seeds)):
         raise ValueError("Expected unique training seeds in [0, 999]")
+    if stage4c:
+        from .stage4c import ARMS
+        if cfg["steps"] != 4 * cfg["interval"] or cfg["interval"] <= 100:
+            raise ValueError("Stage 4C needs four equal intervals longer than warmup")
+        return [dict(seed=s, method=m, status="pending", attempts=[]) for s in seeds for m in ARMS]
     if (cfg["steps"] <= cfg["interval"] or cfg["steps"] % cfg["interval"]
             or cfg["interval"] <= 100 or min(cfg["probe_episodes"], cfg["probe_horizon"]) < 2
             or 3 * cfg["probe_episodes"] * cfg["probe_horizon"] >= cfg["interval"]):
@@ -60,7 +75,7 @@ def arguments(cfg, job, previous):
     args = [sys.executable, "-m", "curriculum.baseline"]
     if previous:
         return args + ["--resume", str(previous)]
-    for key in (*OPTIONS, "device", "seed", "method"):
+    for key in (*options(cfg), "device", "seed", "method"):
         args.extend(["--" + key.replace("_", "-"), str(job[key] if key in job else cfg[key])])
     return args
 
@@ -74,7 +89,7 @@ def previous_run(job, cfg):
         settings = entry["config"]["resolved"]
         if (path.parent != RUNS or entry["purpose"] != "baseline-" + job["method"]
                 or settings["seed"] != job["seed"]
-                or any(settings[k] != cfg[k] for k in (*OPTIONS, "device"))):
+                or any(settings[k] != cfg[k] for k in (*options(cfg), "device"))):
             raise ValueError("Unexpected previous run")
         if entry["status"] == "completed" or (path / "resume.json").is_file():
             return path
@@ -139,8 +154,13 @@ def execute(directory, batch):
             job.update(status="completed", run_id=path.name, validation_auc=summary["validation_auc"])
             paths.append(path)
             publish()
-        results[str(seed)] = compare(paths)
-        write_json(directory / "summary.json", results)
+        if cfg.get("study") == "stage4c":
+            from .stage4c import aggregate, compare as compare_retention
+            results[str(seed)] = compare_retention(paths)
+            write_json(directory / "summary.json", aggregate(results))
+        else:
+            results[str(seed)] = compare(paths)
+            write_json(directory / "summary.json", results)
     batch["status"] = "completed"
     publish()
 
