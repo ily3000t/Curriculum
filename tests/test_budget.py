@@ -1,6 +1,11 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from curriculum.baseline import validate_config, probe_cases
+from curriculum.baseline import validate_config, probe_cases, simulation_plan
+from curriculum.records import scenario
 from curriculum.rollout import rollout
 from curriculum.retention import protocol
 
@@ -9,6 +14,19 @@ class BudgetTests(unittest.TestCase):
     def setUp(self):
         self.cfg = dict(steps=4000, interval=2000, validation_episodes=3, probe_episodes=2,
                         seed=11, method="sfl", probe_horizon=300)
+
+    @patch.dict("os.environ", SUMO_HOME="SUMO")
+    def test_resume_keeps_executed_commands_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            common = ([0, 500, 1000], [scenario("validation", 84, "hard", 0)],
+                      {500: [scenario("probe", 11, "hard", 0)]})
+            original = simulation_plan(root, *common, [], None)
+            (root / "run.json").write_text(json.dumps(dict(command=dict(simulation_argv=original))))
+            history = [dict(budget=0), dict(budget=500)]
+            actual = simulation_plan(root / "resumed", *common, history, root)
+            self.assertEqual(actual[:3], original[:3])
+            self.assertNotEqual(actual[-1], original[-1])
 
     def test_probe_sets_are_separate(self):
         validate_config(self.cfg)

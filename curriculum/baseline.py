@@ -61,6 +61,20 @@ def probe_cases(cfg, round_index):
             for level in LEVELS for j in range(n)]
 
 
+def simulation_plan(directory, points, valid, probes, history, resume):
+    """Preserve the executed command prefix, including paths from earlier restarts."""
+    commands = [simulation_args(case, directory / f"{split}-{t}") for t in points
+                for split, block in (("validation", valid), ("probe", probes.get(t, []))) for case in block]
+    if resume:
+        prior = json.loads((resume / "run.json").read_text(encoding="utf-8"))["command"]["simulation_argv"]
+        count = sum(len(valid) + len(probes.get(item["budget"], [])) for item in history)
+        if len(prior) < count or any(a[:-2] != b[:-2] or a[-1] != b[-1]
+                                     for a, b in zip(prior[:count], commands)):
+            raise ValueError("Prior simulation commands do not match this experiment")
+        commands[:count] = prior[:count]
+    return commands
+
+
 class Progress(BaseCallback):
     def __init__(self, directory, schedule):
         super().__init__()
@@ -111,9 +125,8 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
             manifest["command"]["screening_argv_ledgers"] = [
                 f"screen-{t}/commands.jsonl" for t in cfg["retention"]["cuts"]]
             manifest["seeds"]["screening"] = cfg["seed"]
-        manifest["command"]["simulation_argv"] = [
-            simulation_args(case, directory / f"{split}-{t}") for t in points
-            for split, block in (("validation", valid), ("probe", probes.get(t, []))) for case in block]
+        manifest["command"]["simulation_argv"] = simulation_plan(
+            directory, points, valid, probes, progress["history"], resume)
         write_json(directory / "run.json", manifest)
 
         with ledger.open("a" if resume else "x", encoding="utf-8") as journal, \
