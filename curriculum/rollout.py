@@ -11,14 +11,15 @@ def fixed_action(_observation):
 
 
 def rollout(env, case, policy, *, probe_horizon=None, reference_probe=None):
-    if probe_horizon is not None and (case.get("split") != "probe" or probe_horizon < 1):
+    screening = case.get("split") == "train" and case.get("phase") == "stage4b"
+    if probe_horizon is not None and ((case.get("split") != "probe" and not screening) or probe_horizon < 1):
         raise ValueError("Only probes may use a reduced horizon")
     if reference_probe is not None and (
             probe_horizon is not None or case.get("split") != "probe" or
             reference_probe["steps"] < 1 or any(reference_probe[k] != v for k, v in case.items())):
         raise ValueError("Full probe replay requires the original scenario")
     obs, _ = env.reset(options={"case": case})
-    if case.get("split") == "diagnostic" or case.get("phase") == "stage4a1":
+    if case.get("split") == "diagnostic" or case.get("phase") == "stage4a1" or screening:
         case = dict(case, initial_observation=hashlib.sha256(obs.tobytes()).hexdigest())
     trace = hashlib.sha256()
     delays = hashlib.sha256()

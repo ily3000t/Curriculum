@@ -18,7 +18,9 @@ from . import recovery
 from .darom import open_env
 from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
+from .online import evaluate_screen
 from .records import LEVELS, digest, experiment, scenario, simulation_args, write_json
+from .retention import RETENTION, Retention, protocol
 from .schedule import METHODS, Schedule, normalized_area
 from .train import SAC_PARAMS, TrainingEpisodes
 
@@ -41,6 +43,11 @@ def validate_config(cfg):
         raise ValueError("Interval must cover SAC warmup; validation needs at least one episode")
     if not 0 <= cfg["seed"] <= 999:
         raise ValueError("Expected a seed in [0, 999]")
+    if cfg["method"] in RETENTION:
+        if cfg.get("retention") != protocol(cfg["method"], total, interval):
+            raise ValueError("Missing or changed retention settings")
+        if cfg["safety"] or cfg["delay_mode"] != "uniform" or cfg["max_delay"] != 20:
+            raise ValueError("Retention requires unassisted uniform delays")
     if cfg["method"] == "sfl":
         if total == interval or min(cfg["probe_episodes"], cfg["probe_horizon"]) < 2:
             raise ValueError("SFL needs multiple intervals and repeated probes")
@@ -73,7 +80,9 @@ class Progress(BaseCallback):
 
 def run(cfg, *, resume=None, pause_after=None, pause_file=None):
     validate_config(cfg)
-    schedule = Schedule(cfg["method"], cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"])
+    adaptive = cfg["method"] in RETENTION
+    schedule = (Retention(cfg) if adaptive else
+                Schedule(cfg["method"], cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"]))
     valid = [scenario("validation", cfg["validation_seed"], "hard", i)
              for i in range(cfg["validation_episodes"])]
     points = range(0, cfg["steps"]+1, cfg["interval"])
@@ -82,6 +91,10 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
     notes = ["SUMO transfer; no claim to original SFL task results",
              "Unassisted Hard validation; development runs only",
              "Probe scoring counts an arrival within the configured horizon; all probe steps charged"]
+    if adaptive:
+        notes = ["Hard only. Screen completed fresh training collisions on CPU.",
+                 "All screening actions charged. No screening transitions in the training buffer.",
+                 "One rehearsal opportunity per ten starts after each refresh, no forced termination."]
     with experiment("baseline-"+cfg["method"], cfg, cases, deviations=notes) as (directory, manifest):
         ledger = directory / "training.jsonl"
         state = None
@@ -94,6 +107,10 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
         manifest["seeds"].update(train=cfg["seed"], validation=cfg["validation_seed"],
                                  curriculum=cfg["curriculum_seed"], training_ledger=ledger.name)
         manifest["command"]["training_argv_ledger"] = ledger.name
+        if adaptive:
+            manifest["command"]["screening_argv_ledgers"] = [
+                f"screen-{t}/commands.jsonl" for t in cfg["retention"]["cuts"]]
+            manifest["seeds"]["screening"] = cfg["seed"]
         manifest["command"]["simulation_argv"] = [
             simulation_args(case, directory / f"{split}-{t}") for t in points
             for split, block in (("validation", valid), ("probe", probes.get(t, []))) for case in block]
@@ -170,6 +187,17 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                     progress["probe_sim"] += sum(row["sim_steps"] for row in batch)
                     item["next_selection"] = schedule.update(batch, cfg["probe_episodes"])
                     item["next_selection"]["outcomes"] = Counter(row["outcome"] for row in batch)
+                if adaptive:
+                    item["exposure"] = schedule.exposure()
+                    if t in cfg["retention"]["cuts"]:
+                        start = time.perf_counter()
+                        weights = {x["budget"]: x["checkpoint_sha256"] for x in (history[-1], item)}
+                        report = pool.submit(evaluate_screen, directory, cfg, t,
+                                             model.num_timesteps, weights).result()
+                        durations["screening"] += time.perf_counter()-start
+                        schedule.refresh(report)
+                        progress["probe_sim"] += report["simulation_steps"]
+                        item["screen"] = report
                 history.append(item)
                 write_json(directory / "curve.json", history)
                 if 0 < t < cfg["steps"]:
@@ -187,6 +215,10 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                           updates=model._n_updates, validation_curve=curve, validation_auc=normalized_area(curve),
                           final_validation=history[-1]["validation"], seconds=durations,
                           final_policy_sha256=history[-1]["policy_sha256"])
+            if adaptive:
+                result["exposure"] = schedule.exposure()
+                manifest["config"]["screening_commands_sha256"] = {
+                    name: digest(directory / name) for name in manifest["command"]["screening_argv_ledgers"]}
         manifest["config"]["training_ledger_sha256"] = digest(ledger)
         write_json(directory / "summary.json", result)
         print(json.dumps(result, indent=2))
@@ -197,7 +229,7 @@ def main():
     parser.add_argument("--resume", type=Path, help="source run with a verified resume.json")
     parser.add_argument("--pause-after", type=int, help="pause at this absolute training step")
     parser.add_argument("--pause-file", type=Path, help="additional pause signal for a batch")
-    parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--method", choices=METHODS + RETENTION)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--interval", type=int)
     parser.add_argument("--seed", type=int)
@@ -227,6 +259,10 @@ def main():
                    max_delay=20, gru=GRU, sac=SAC_PARAMS)
         cfg.update(options)
         cfg["curriculum_seed"] = 10_000 + cfg["seed"]
+        if cfg["method"] in RETENTION:
+            if {"probe_episodes", "probe_horizon"} & options.keys():
+                parser.error("M1 and M2 derive the screening allowance from the total budget")
+            cfg["retention"] = protocol(cfg["method"], cfg["steps"], cfg["interval"])
     if pause_after is not None and not 0 < pause_after < cfg["steps"]:
         parser.error("Pause at a positive training step before the end of the budget")
     if cfg["device"] == "cuda" and not torch.cuda.is_available():

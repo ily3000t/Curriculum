@@ -2,6 +2,7 @@ import unittest
 
 from curriculum.baseline import validate_config, probe_cases
 from curriculum.rollout import rollout
+from curriculum.retention import protocol
 
 
 class BudgetTests(unittest.TestCase):
@@ -25,3 +26,15 @@ class BudgetTests(unittest.TestCase):
     def test_validation_cannot_be_capped(self):
         with self.assertRaises(ValueError):
             rollout(None, {"split": "validation"}, None, probe_horizon=200)
+        for split in ("validation", "test"):
+            with self.assertRaises(ValueError):
+                rollout(None, {"split": split, "phase": "stage4b"}, None, probe_horizon=1)
+
+    def test_retention_configuration_is_bound_to_budget_and_method(self):
+        cfg = dict(self.cfg, method="m2", interval=1000, safety=False,
+                   max_delay=20, delay_mode="uniform", retention=protocol("m2", 4000, 1000))
+        validate_config(cfg)
+        for change in (dict(method="m1"), dict(safety=True), dict(max_delay=10),
+                       dict(retention=dict(cfg["retention"], allowance=201))):
+            with self.assertRaises(ValueError):
+                validate_config(dict(cfg, **change))

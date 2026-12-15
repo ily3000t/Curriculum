@@ -110,6 +110,9 @@ def evidence(history, cfg):
         yield f"validation-{t}/episodes-{cfg['validation_seed']}.jsonl"
         if "next_selection" in item:
             yield f"probe-{t}/episodes-{cfg['seed']}.jsonl"
+        if "screen" in item:
+            yield f"screen-{t}/episodes-{cfg['seed']}.jsonl"
+            yield f"screen-{t}/commands.jsonl"
 
 
 def save(directory, manifest, model, env, progress):
