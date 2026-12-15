@@ -1,5 +1,6 @@
 import unittest
 from collections import Counter
+from unittest.mock import Mock
 
 from curriculum.records import scenario
 from curriculum.retention import Retention, collisions, protocol, screen
@@ -86,6 +87,23 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual([schedule.next_case(11, i) for i in range(310, 330)],
                          [fresh(i) for i in range(290, 310)])
         self.assertEqual(schedule.probe_steps, 500)
+
+    def test_actual_draw_uses_weights_and_saturated_cases_leave_pool(self):
+        for method, probabilities in (("m1", [0.5, 0.5]), ("m2", [2/3, 1/3])):
+            schedule = sampler(method)
+            schedule.rng = Mock()
+            schedule.rng.choice.return_value = 0
+            for episode in range(2, 12):
+                case = schedule.next_case(11, episode)
+            schedule.rng.choice.assert_called_once_with(2, p=probabilities)
+            self.assertTrue(case["regression"])
+            self.assertEqual(schedule.memory["regressions"], 1)
+        schedule = sampler(count=3)
+        schedule.rng = Mock()
+        schedule.rng.choice.return_value = 0
+        choices = [schedule.next_case(11, i) for i in range(3, 63)]
+        self.assertEqual([c["index"] for c in choices if "rehearsal" in c], [0, 0, 0, 0, 1, 1])
+        self.assertEqual(schedule.memory["remaining"], 0)
 
     def test_no_unknown_sources_or_repeated_rounds(self):
         schedule = sampler()
