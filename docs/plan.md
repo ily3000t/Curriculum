@@ -14,7 +14,7 @@
 | 5　正式比较与消融 | 独立训练种子，配对测试场景。先比较样本效率，再测未见延迟、控制器干预与舒适性 | 给出各方法逐种子曲线、置信区间、失效场景及消融表，包含无优势和退化项 |
 | 6　复核与发布 | 在独立环境按记录重跑代表性实验，校核汇总程序与论文图表 | 提交配置、脚本、精简结果与复现说明。可完整复现后才给稳定里程碑打 tag |
 
-**2026-12-14 进展**　[环境与跨进程重放](../summaries/smoke.md)通过。[作者权重配对重评](../summaries/darom-hard.md)与[独立重训 1 万步](../summaries/training-pilot.md)支持阶段 2 的部分复现。[四组各 4,000 步](../summaries/baseline-smoke.md)只核验阶段 3 的抽样、预算和指标。[探测上限复核](../summaries/probe-calibration.md)发现，过早截断能改变 SFL 选档。完整预算重训和多种子比较仍待完成。
+**2026-12-15 进展**　[环境与跨进程重放](../summaries/smoke.md)通过。[作者权重配对重评](../summaries/darom-hard.md)与[独立重训 1 万步](../summaries/training-pilot.md)支持阶段 2 的部分复现。经过[流程检查](../summaries/baseline-smoke.md)与[探测上限复核](../summaries/probe-calibration.md)，四组各完成两个开发种子、每个种子 20 万步的预实验。此前关于进步与干预的设想留作候选。4A 优先检验固定 Hard 的到达转碰撞现象。[预先指定的诊断方案和分支约定](stage-4a.md)及[结果](../summaries/stage-4a.md)已记录。仅用训练中可获得的窗口时证据不足，未启动 4B。
 
 ## 2. 两类实验分开记录
 
