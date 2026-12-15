@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DAROM = ROOT / "external" / "DAROM"
 REVISION = "eabd572fc0aece579e5b553bdc7af27a8b81d03a"
 LEVELS = ("easy", "medium", "hard")
-SPLITS = ("smoke", "train", "validation", "test", "reproduction", "probe")
+SPLITS = ("smoke", "train", "validation", "test", "reproduction", "probe", "diagnostic")
 
 
 def git(path, *args):
