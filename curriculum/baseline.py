@@ -158,7 +158,7 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
             directory, points, valid, probes, progress["history"], resume or fork)
         write_json(directory / "run.json", manifest)
 
-        with ledger.open("a" if resume else "x", encoding="utf-8") as journal, \
+        with ledger.open("a" if state is not None else "x", encoding="utf-8") as journal, \
                 (directory / "training.log").open("w") as log, redirect_stdout(log), \
                 open_env(directory, cfg["backend"], False, cfg["delay_mode"]) as raw, \
                 ProcessPoolExecutor(1, mp_context=mp.get_context("spawn")) as pool:
