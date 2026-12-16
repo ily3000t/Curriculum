@@ -4,6 +4,8 @@
 
 **进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。[阶段 4B](summaries/stage-4b.md)已接入两种重练采样器并完成短程验收。[阶段 4C](summaries/stage-4c.md)完成六组配对训练。固定 Hard 的平均到达率曲线面积最大，退步加权在两个开发种子上均未优于普通重练。
 
+**最新结果**　[阶段 4D](summaries/stage-4d.md)完成两个新开发种子的五组配对实验。固定退步配额相对等次重练改善了两个种子的学习曲线面积和成功转碰撞率。按失败程度动态选择退步场景未带来进一步的面积收益。
+
 ## 运行环境检查
 
 已验证 Windows x64、Python 3.10.16 和本机 SUMO 1.22.0。将 `SUMO_HOME` 指向含 `bin/sumo.exe` 的安装目录。在仓库根目录执行以下 PowerShell 命令。已有上游检出时跳过克隆，先检查版本与本地改动。
@@ -181,6 +183,32 @@ $pilot = Read-Host '输入本次 4C 队列目录'
 .\.venv\Scripts\python.exe -m curriculum.report $pilot
 .\.venv\Scripts\python.exe -m curriculum.stage4c $pilot
 ```
+
+## 阶段 4D　固定候选池与训练反馈
+
+按[配对诊断方案](docs/stage-4d.md)，每个新训练种子先从头练固定 Hard 到预算中点，保留一份完整快照。同一种子的 B0、D0、D1、D2、D3 从该快照继续。D0–D3 各自完成相同的单次筛选并扣费。D2 与 D3 的类别顺序和名额相同，D3 根据已经结束的训练回合优先重练尚未恢复的退步场景。
+
+在干净的工作区中按需选择一个队列。CPU 检查只验证流程。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.pilot --config configs/stage4d-smoke.json
+```
+
+GPU 开发队列使用种子 37、59。每组 20 万预算步，十组名义预算合计 200 万步。共享各自的前 10 万步后，实际执行 120 万训练与筛选步，另计验证、预热及恢复重放。
+
+```powershell
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --config configs/stage4d.json
+```
+
+查看进度和完成后复算的命令如下。队列内 B0 的首次 `paused` 是生成公共快照的计划停点，队列会自动继续。保留该快照和全部子运行目录供复核。手动暂停和恢复沿用上文的 `PAUSE` 与 `--resume` 流程，必须保留原提交和环境。
+
+```powershell
+$pilot = Read-Host '输入本次 4D 队列目录'
+.\.venv\Scripts\python.exe -m curriculum.report $pilot
+.\.venv\Scripts\python.exe -m curriculum.stage4d $pilot
+```
+
+`summary.json` 的 `shared_prefix` 指向同一种子的公共快照，`allocation` 区分计划名额和实际完成次数，`diagnosis.changed_regression_slots` 使用从 1 开始的重练序号标出 D2 和 D3 选到不同场景的位置。`feedback_identifiable` 表示完成了规定次数且场景选择确有变化，不能据此断言性能提升。
 
 ## 先看哪些文件
 
