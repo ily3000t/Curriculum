@@ -8,7 +8,7 @@ from statistics import mean
 
 from .audit import audit, lines, read, require
 from .records import digest
-from .retention import RETENTION, protocol
+from .retention import RETENTION, SCREENED, protocol
 
 ARMS = ("hard", *RETENTION)
 PAIRS = (("m2", "hard"), ("m2", "m1"), ("m1", "hard"))
@@ -27,14 +27,14 @@ def transitions(pairs):
                 fr=rate(collisions, n), loss_rate=rate(losses, n))
 
 
-def regressions(outcomes):
+def regressions(outcomes, methods=ARMS):
     """Use positions only after audit has verified every ordered validation case."""
-    require(set(outcomes) == set(ARMS) and all(len(v) == 3 for v in outcomes.values()),
-            "Expected three arms with three post-warmup validation points")
+    require(set(outcomes) == set(methods) and all(len(v) == 3 for v in outcomes.values()),
+            "Expected all arms with three post-warmup validation points")
     sizes = {len(block) for grid in outcomes.values() for block in grid}
     require(len(sizes) == 1 and min(sizes) > 0, "Unpaired validation outcomes")
     result = {}
-    common = [[all(outcomes[m][t][i] == "Arrived" for m in ARMS) for i in range(min(sizes))]
+    common = [[all(outcomes[m][t][i] == "Arrived" for m in methods) for i in range(min(sizes))]
               for t in (0, 1)]
     for method, grid in outcomes.items():
         windows = [list(zip(grid[t], grid[t+1])) for t in (0, 1)]
@@ -75,20 +75,20 @@ def rehearsal(path, summary, curve):
     return [c["sumo"] for c in cases], rounds
 
 
-def compare(paths):
+def compare(paths, *, methods=ARMS, pairs=PAIRS):
     reference = None
     arms, outcomes, starts, prefixes, first = {}, {}, {}, {}, {}
     for path in paths:
         shared, summary = audit(path)
         method = summary["method"]
-        require(method in ARMS and method not in arms, "Unexpected or duplicate retention arm")
+        require(method in methods and method not in arms, "Unexpected or duplicate retention arm")
         cfg = shared["settings"].copy()
         spec = cfg.pop("retention", None)
         require(cfg["steps"] == 4 * cfg["interval"] and cfg["validation_seed"] == 84
                 and not cfg["safety"] and cfg["delay_mode"] == "uniform" and cfg["max_delay"] == 20
                 and summary["steps_per_level"] == {"hard": summary["training_steps"]},
                 "Incompatible Hard protocol")
-        expected = protocol(method, cfg["steps"], cfg["interval"]) if method in RETENTION else None
+        expected = protocol(method, cfg["steps"], cfg["interval"]) if method in SCREENED else None
         require(spec == expected, "Screening settings differ from protocol")
         identity = dict(shared, settings=cfg)
         if reference is None:
@@ -97,7 +97,7 @@ def compare(paths):
         curve = read(path / "curve.json")
         files = [path / f"validation-{point['budget']}" / "episodes-84.jsonl" for point in curve]
         prefixes[method] = [(p["policy_sha256"], digest(f)) for p, f in zip(curve[:3], files[:3])]
-        if method in RETENTION:
+        if method in SCREENED:
             first[method] = curve[2]["screen"]
         rows = [lines(f) for f in files[2:]]
         require(all(r["interventions"] == 0 for batch in rows for r in batch), "Assisted validation")
@@ -113,14 +113,14 @@ def compare(paths):
                                          collision=final["Collision"]["fraction"],
                                          emergency=final["Emergency Stopping"]["fraction"],
                                          timeout=final["Max Steps"]["fraction"]))
-    require(set(arms) == set(ARMS), "Need one run per retention arm")
-    stats = regressions(outcomes)
+    require(set(arms) == set(methods), "Need one run per retention arm")
+    stats = regressions(outcomes, methods)
     for method, arm in arms.items():
         detail = arm["regression"] = stats[method]
         arm["metrics"].update(fr=detail["combined"]["fr"], loss_rate=detail["combined"]["loss_rate"],
                               common_fr=detail["common"]["fr"])
     differences = {}
-    for a, b in PAIRS:
+    for a, b in pairs:
         left, right = arms[a]["metrics"], arms[b]["metrics"]
         delta = {k: None if None in (left[k], right[k]) else left[k] - right[k] for k in left}
         choices = zip_longest(starts[a], starts[b])
@@ -128,8 +128,8 @@ def compare(paths):
         changes = {e: paired_change(outcomes[a][-1], outcomes[b][-1], e) for e in ("Arrived", "Collision")}
         differences[f"{a}-{b}"] = dict(delta=delta, paired=changes, first_different_start=different)
     return dict(seed=reference["settings"]["seed"], arms=arms, contrasts=differences,
-                matching_prefix=prefixes["hard"] == prefixes["m1"] == prefixes["m2"],
-                matching_first_screen=first["m1"] == first["m2"])
+                matching_prefix=all(p == prefixes["hard"] for p in prefixes.values()),
+                matching_first_screen=all(report == first[methods[1]] for report in first.values()))
 
 
 def aggregate(results):
@@ -146,11 +146,11 @@ def aggregate(results):
                              for k in entries[0]["contrasts"]})
 
 
-def verify(directory):
+def verify(directory, *, study="stage4c", methods=ARMS, analyze=compare):
     batch = read(directory / "queue.json")
     cfg = batch["config"]
-    require(cfg.get("study") == "stage4c" and batch["status"] == "completed", "Expected completed 4C queue")
-    expected = [(s, m) for s in cfg["seeds"] for m in ARMS]
+    require(cfg.get("study") == study and batch["status"] == "completed", f"Expected completed {study} queue")
+    expected = [(s, m) for s in cfg["seeds"] for m in methods]
     require([(j["seed"], j["method"]) for j in batch["jobs"]] == expected, "Invalid job list")
     results = {}
     for seed in cfg["seeds"]:
@@ -166,7 +166,7 @@ def verify(directory):
                     and all(settings[k] == v for k, v in cfg.items() if k not in ("study", "seeds")),
                     "Training run does not match queue")
             paths.append(path)
-        results[str(seed)] = compare(paths)
+        results[str(seed)] = analyze(paths)
     result = aggregate(results)
     require(result == read(directory / "summary.json"), "Queue summary changed")
     return result

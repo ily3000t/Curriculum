@@ -1,0 +1,42 @@
+import unittest
+
+from curriculum.stage4c import regressions
+from curriculum.stage4d import ARMS, diagnose, exposure
+
+
+class MatchedAnalysisTests(unittest.TestCase):
+    def test_common_denominator_requires_success_in_all_five_arms(self):
+        rows = {m: [["Arrived"], ["Arrived"], ["Collision"]] for m in ARMS}
+        rows["d0"][1] = ["Collision"]
+        stats = regressions(rows, ARMS)
+        self.assertEqual(stats["hard"]["combined"]["fr"], 0.5)
+        self.assertEqual(stats["hard"]["common"]["fr"], 0)
+        self.assertEqual(stats["d0"]["common"]["fr"], 1)
+
+    def test_open_rehearsal_is_not_completed(self):
+        arm = dict(training_steps=790, probe_steps=10,
+                   rounds=[dict(candidates=1, regressions=1, starts=2, regression_starts=2)])
+        start = dict(case=dict(index=1, regression=True, rehearsal=3))
+        self.assertEqual(exposure([start, dict(outcome="Collision"), start], arm, "d3"),
+                         [(1, True), (1, True)])
+        self.assertEqual(arm["allocation"]["completed_regressions"], 1)
+        self.assertEqual(arm["allocation"]["outcomes"], {"Collision": 1})
+
+    def test_require_matched_charges_and_realized_feedback(self):
+        arms = {m: dict(probe_steps=30, rounds=[dict(candidates=2, charge=30)],
+                        allocation=dict(completed=4, regression_slots=4)) for m in ARMS[1:]}
+        choices = {m: [(0, True), (1, True)] * 2 for m in ARMS[2:]}
+        choices["d0"] = []
+        self.assertFalse(diagnose(arms, choices)["feedback_identifiable"])
+        choices["d3"][2] = (1, True)
+        result = diagnose(arms, choices)
+        self.assertEqual(result["changed_regression_slots"], [3])
+        self.assertTrue(result["feedback_identifiable"])
+        arms["d3"]["allocation"]["completed"] = 3
+        self.assertFalse(diagnose(arms, choices)["feedback_identifiable"])
+        choices["d3"][2] = (1, False)
+        with self.assertRaisesRegex(ValueError, "category"):
+            diagnose(arms, choices)
+        arms["d3"]["probe_steps"] = 31
+        with self.assertRaisesRegex(ValueError, "charges"):
+            diagnose(arms, choices)
