@@ -2,7 +2,7 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。[阶段 4B](summaries/stage-4b.md)已接入两种重练采样器并完成短程验收。4C 尚未启动，重练收益待验证。
+**进展**　阶段 1 通过环境验证。阶段 2 已完成[作者权重重评](summaries/darom-hard.md)和[短预算独立重训](summaries/training-pilot.md)，尚未完成论文预算重训。阶段 3 已完成四组、两种子的 160 万步预实验。[阶段 4A](summaries/stage-4a.md)完成跨延迟复核。[阶段 4A.1](summaries/stage-4a1.md)发现训练碰撞能降低退步候选的筛选成本，但只找回 10/26 个候选。[阶段 4B](summaries/stage-4b.md)已接入两种重练采样器并完成短程验收。[阶段 4C](summaries/stage-4c.md)完成六组配对训练。固定 Hard 的平均到达率曲线面积最大，退步加权在两个开发种子上均未优于普通重练。
 
 ## 运行环境检查
 
@@ -159,6 +159,28 @@ $run = Read-Host '输入任一已完成的运行目录'
 ```
 
 `curve.json` 记录每个检查点的训练步与已花费筛选步，`screen` 记录随后一轮筛选的开销和入池原因，`exposure` 记录新车流、重练及其中退步场景的累计回合数和重练控制步。运行记录保留在 `runs/`。
+
+## 阶段 4C　等预算配对训练
+
+[预先指定的方案](docs/stage-4c.md)比较固定 Hard（B0）、普通重练（M1）和退步加权重练（M2）。[结果与逐场景配对分析](summaries/stage-4c.md)同时报告末次碰撞、紧急停车和上期到达后转为碰撞的比例。这里只使用开发验证集。
+
+在干净的工作区中按需选择一条启动命令。CPU 短队列只核验流程，每组 480 步。GPU 队列每组 20 万步，包含两种子共六组。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.pilot --config configs/stage4c-smoke.json
+```
+
+```powershell
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --config configs/stage4c.json
+```
+
+用启动时打印的队列目录查询进度。完成后运行最后一条命令，对照每组训练、筛选及逐场景验证记录重新计算并核对 `summary.json`。中断时沿用上文的 `PAUSE` 和 `--resume` 流程，使用启动时的提交和 Python 环境。
+
+```powershell
+$pilot = Read-Host '输入本次 4C 队列目录'
+.\.venv\Scripts\python.exe -m curriculum.report $pilot
+.\.venv\Scripts\python.exe -m curriculum.stage4c $pilot
+```
 
 ## 先看哪些文件
 
