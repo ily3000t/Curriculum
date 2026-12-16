@@ -10,7 +10,7 @@ import numpy as np
 
 from .evaluate import summarize
 from .records import LEVELS, digest, scenario
-from .retention import RETENTION, Retention, collisions, screen
+from .retention import SCREENED, Retention, collisions, screen
 from .schedule import METHODS, Schedule, normalized_area
 
 
@@ -88,7 +88,7 @@ def audit(path):
     config = metadata["config"]
     cfg = config["resolved"]
     method = cfg["method"]
-    adaptive = method in RETENTION
+    adaptive = method in SCREENED
     require(metadata["status"] == "completed" and metadata["purpose"] == "baseline-" + method,
             "Incomplete or incompatible run")
     summary = read(path / "summary.json")
@@ -193,6 +193,8 @@ def audit(path):
         require(case == training[2 * episode]["case"], f"Sampler replay mismatch at step {consumed}")
         if "rehearsal" in case:
             replay.memory["rehearsal_steps"] += steps
+            if episode + 1 < len(episodes):
+                replay.finish_rehearsal(case, training[2 * episode + 1]["outcome"])
         replay.control[level] += steps
         consumed += steps
     if adaptive:

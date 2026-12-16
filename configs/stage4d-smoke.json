@@ -1,0 +1,9 @@
+{
+  "study": "stage4d",
+  "seeds": [37],
+  "steps": 480,
+  "interval": 120,
+  "validation_episodes": 1,
+  "save_every": 100,
+  "device": "cpu"
+}

@@ -42,15 +42,15 @@ def exclusive(path):
 
 
 def options(cfg):
-    if cfg.get("study") == "stage4c":
+    if cfg.get("study") in ("stage4c", "stage4d"):
         return ("steps", "interval", "validation_episodes", "save_every")
     return OPTIONS
 
 
 def plan(cfg):
-    stage4c = cfg.get("study") == "stage4c"
+    retention = cfg.get("study") in ("stage4c", "stage4d")
     keys = {*options(cfg), "device", "seeds"}
-    if stage4c:
+    if retention:
         keys.add("study")
     if (set(cfg) != keys or cfg["device"] not in ("cpu", "cuda")
             or any(type(cfg[k]) is not int or cfg[k] < 1 for k in options(cfg))):
@@ -59,10 +59,13 @@ def plan(cfg):
     if (not seeds or len(set(seeds)) != len(seeds)
             or any(type(s) is not int or not 0 <= s <= 999 for s in seeds)):
         raise ValueError("Expected unique training seeds in [0, 999]")
-    if stage4c:
-        from .stage4c import ARMS
+    if retention:
+        if cfg["study"] == "stage4d":
+            from .stage4d import ARMS
+        else:
+            from .stage4c import ARMS
         if cfg["steps"] != 4 * cfg["interval"] or cfg["interval"] <= 100:
-            raise ValueError("Stage 4C needs four equal intervals longer than warmup")
+            raise ValueError("Retention needs four equal intervals longer than warmup")
         return [dict(seed=s, method=m, status="pending", attempts=[]) for s in seeds for m in ARMS]
     if (cfg["steps"] <= cfg["interval"] or cfg["steps"] % cfg["interval"]
             or cfg["interval"] <= 100 or min(cfg["probe_episodes"], cfg["probe_horizon"]) < 2
@@ -77,6 +80,27 @@ def arguments(cfg, job, previous):
         return args + ["--resume", str(previous)]
     for key in (*options(cfg), "device", "seed", "method"):
         args.extend(["--" + key.replace("_", "-"), str(job[key] if key in job else cfg[key])])
+    return args
+
+
+def matched_arguments(cfg, job, previous, hard):
+    """Produce the common prefix once, then preserve it in its own paused run."""
+    args = arguments(cfg, job, previous)
+    if job["seed"] != hard["seed"] or hard["method"] != "hard":
+        raise ValueError("Wrong Hard control")
+    cut = 2 * cfg["interval"]
+    if job["method"] == "hard":
+        through = read(previous / "resume.json")["steps"] if previous else 0
+        if through < cut:
+            args.extend(["--pause-after", str(cut)])
+        elif through == cut:
+            hard["prefix"] = previous.name
+        elif "prefix" not in hard:
+            raise ValueError("Missing Hard midpoint")
+    elif not previous:
+        if "prefix" not in hard:
+            raise ValueError("Missing Hard midpoint")
+        args.extend(["--fork-hard", str(RUNS / hard["prefix"])])
     return args
 
 
@@ -109,18 +133,21 @@ def execute(directory, batch):
     results = {}
     for seed in cfg["seeds"]:
         paths = []
-        for job in (j for j in batch["jobs"] if j["seed"] == seed):
+        jobs = [j for j in batch["jobs"] if j["seed"] == seed]
+        for job in jobs:
             source = previous_run(job, cfg)
-            if source and read(source / "run.json")["status"] == "completed":
-                path = source
-            else:
+            while not (source and read(source / "run.json")["status"] == "completed"):
                 if pause.exists():
                     batch["status"] = "paused"
                     publish()
                     return
                 if checkout(ROOT) != batch["sha"] or checkout(DAROM) != REVISION:
                     raise RuntimeError("Checkout changed during batch")
-                command = arguments(cfg, job, source) + ["--pause-file", str(pause)]
+                if cfg.get("study") == "stage4d":
+                    command = matched_arguments(cfg, job, source, jobs[0])
+                else:
+                    command = arguments(cfg, job, source)
+                command.extend(["--pause-file", str(pause)])
                 name = f"{seed}-{job['method']}-{len(job['attempts']) + 1}.log"
                 attempt = dict(start=now(), argv=command, log=name)
                 job["attempts"].append(attempt)
@@ -142,11 +169,18 @@ def execute(directory, batch):
                 if attempt["exit_code"] or "run_id" not in attempt:
                     job["status"] = "failed"
                     raise RuntimeError(f"Training exited early, inspect {name}")
-                path = RUNS / attempt["run_id"]
-                if read(path / "run.json")["status"] == "paused":
+                source = RUNS / attempt["run_id"]
+                status = read(source / "run.json")["status"]
+                if status == "paused":
+                    if ("--pause-after" in command and not pause.exists()
+                            and read(source / "resume.json")["steps"] == 2 * cfg["interval"]):
+                        continue
                     job["status"] = batch["status"] = "paused"
                     publish()
                     return
+                if status != "completed":
+                    raise RuntimeError(f"Unexpected run status: {status}")
+            path = source
             shared, summary = audit(path)
             if (shared["git"]["commit_sha"] != batch["sha"] or summary["method"] != job["method"]
                     or shared["settings"]["seed"] != seed or shared["dependencies"] != batch["packages"]):
@@ -154,8 +188,12 @@ def execute(directory, batch):
             job.update(status="completed", run_id=path.name, validation_auc=summary["validation_auc"])
             paths.append(path)
             publish()
-        if cfg.get("study") == "stage4c":
-            from .stage4c import aggregate, compare as compare_retention
+        if cfg.get("study") in ("stage4c", "stage4d"):
+            from .stage4c import aggregate
+            if cfg["study"] == "stage4d":
+                from .stage4d import compare as compare_retention
+            else:
+                from .stage4c import compare as compare_retention
             results[str(seed)] = compare_retention(paths)
             write_json(directory / "summary.json", aggregate(results))
         else:

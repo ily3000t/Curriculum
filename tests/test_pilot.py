@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from curriculum.pilot import ROOT, arguments, exclusive, plan, previous_run, read
+from curriculum.pilot import ROOT, arguments, exclusive, matched_arguments, plan, previous_run, read
 from curriculum.schedule import METHODS
 
 
@@ -43,6 +43,29 @@ class PilotTest(unittest.TestCase):
         for override in (dict(seeds=[]), dict(seeds=[11, 11]), dict(interval=10000), dict(steps=50001)):
             with self.assertRaises(ValueError):
                 plan(dict(self.cfg, **override))
+
+    def test_matched_jobs_use_one_prefix_per_seed_and_resume_in_place(self):
+        cfg = read(ROOT / "configs/stage4d.json")
+        jobs = plan(cfg)
+        self.assertEqual([(j["seed"], j["method"]) for j in jobs],
+                         [(s, m) for s in (37, 59) for m in ("hard", "d0", "d1", "d2", "d3")])
+        self.assertEqual(len(plan(read(ROOT / "configs/stage4d-smoke.json"))), 5)
+        hard = jobs[0]
+        self.assertEqual(matched_arguments(cfg, hard, None, hard)[-2:], ["--pause-after", "100000"])
+        with self.assertRaises(ValueError):
+            matched_arguments(cfg, jobs[1], None, hard)
+        with patch("curriculum.pilot.read", return_value=dict(steps=100000)):
+            prior = Path("prefix")
+            self.assertEqual(matched_arguments(cfg, hard, prior, hard)[-2:], ["--resume", "prefix"])
+        for job in jobs[1:5]:
+            args = matched_arguments(cfg, job, None, hard)
+            self.assertEqual(args[-2:], ["--fork-hard", str(ROOT / "runs" / "prefix")])
+            self.assertEqual(matched_arguments(cfg, job, Path("child"), hard)[-2:], ["--resume", "child"])
+        with self.assertRaises(ValueError):
+            matched_arguments(cfg, jobs[6], None, hard)
+        for change in (dict(probe_horizon=200), dict(steps=100000), dict(seeds=[37, 37])):
+            with self.assertRaises(ValueError):
+                plan(dict(cfg, **change))
 
     def test_batch_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
