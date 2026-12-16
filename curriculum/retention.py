@@ -1,5 +1,7 @@
 """Training-only collision screening and bounded Hard scenario rehearsal."""
 
+import numpy as np
+
 from . import step_budget
 from .darom import TERMINALS
 from .records import scenario
@@ -7,7 +9,8 @@ from .schedule import Schedule
 
 RETENTION = ("m1", "m2")
 MATCHED = ("d0", "d1", "d2", "d3")
-STEP_METHODS = ("e0",)
+CONFIRMED = ("e1", "e2", "e3")
+STEP_METHODS = ("e0", *CONFIRMED)
 BRANCHABLE = MATCHED + STEP_METHODS
 SCREENED = RETENTION + BRANCHABLE
 SEVERITY = {"Arrived": 0, "Max Steps": 1, "Emergency Stopping": 1, "Collision": 2}
@@ -25,6 +28,9 @@ def protocol(method, steps, interval):
                     feedback=dict(SEVERITY) if method == "d3" else None)
     if method in STEP_METHODS:
         spec.update(step_unit=step_budget.UNIT, step_cap=steps // 40)
+    if method in CONFIRMED:
+        spec.update(confirm_cap=steps // 40, confirm_root=45401, confirm_rounds=2,
+                    use_confidence=method in ("e2", "e3"), use_recovery=method == "e3")
     return spec
 
 
@@ -62,21 +68,25 @@ def collisions(ledger, seed, through, window):
     return result
 
 
-def screen(cfg, cut, cases, evaluate):
-    """Use the same causal, budget-limited procedure for live and audited decisions."""
+def _pass(cfg, cut, cases, evaluate, allowance, stream=0):
+    """Run a current-first pass. Only the last attempted pair can be incomplete."""
     spec = cfg["retention"]
     if cut not in spec["cuts"] or len({c["sumo"] for c in cases}) != len(cases):
         raise ValueError("Invalid screening round")
     pool = []
     spent = simulation = calls = attempted = incomplete = 0
     for case in cases:
-        if spent == spec["allowance"]:
+        if spent == allowance:
             break
         if case != scenario("train", cfg["seed"], "hard", case["index"]):
             raise ValueError("Invalid training source")
+        if stream:
+            key = [spec["confirm_root"], cfg["seed"], case["index"], stream]
+            delay = int(np.random.SeedSequence(key).generate_state(1)[0])
+            case = dict(case, delay=delay, confirmation_stream=stream)
         attempted += 1
         for checkpoint in (cut, cut - cfg["interval"]):
-            remaining = spec["allowance"] - spent
+            remaining = allowance - spent
             if not remaining:
                 incomplete += 1
                 break
@@ -102,6 +112,33 @@ def screen(cfg, cut, cases, evaluate):
                 episodes=calls, steps=spent, simulation_steps=simulation, pool=pool)
 
 
+def screen(cfg, cut, cases, evaluate):
+    """Use the same causal, budget-limited procedure for live and audited decisions."""
+    spec = cfg["retention"]
+    result = _pass(cfg, cut, cases, evaluate, spec["allowance"])
+    if "confirm_cap" not in spec:
+        return result
+    targets = [scenario("train", cfg["seed"], "hard", p["index"])
+               for p in result["pool"] if p["previous"] == "Arrived"]
+    evidence = [dict(index=c["index"], trials=0, hits=0) for c in targets]
+    rounds = []
+    remaining = spec["confirm_cap"]
+    for stream in range(1, spec["confirm_rounds"] + 1):
+        report = _pass(cfg, cut, targets, evaluate, remaining, stream)
+        rounds.append(report)
+        remaining -= report["steps"]
+        hits = {p["index"] for p in report["pool"] if p["previous"] == "Arrived"}
+        for record in evidence[:report["attempted"] - report["incomplete"]]:
+            record["trials"] += 1
+            record["hits"] += int(record["index"] in hits)
+        for key in ("steps", "episodes", "simulation_steps"):
+            result[key] += report[key]
+    result["confirmation"] = dict(steps=spec["confirm_cap"] - remaining, rounds=rounds,
+                                  evidence=evidence, complete=all(e["trials"] == spec["confirm_rounds"]
+                                                                  for e in evidence))
+    return result
+
+
 class Retention(Schedule):
     """Keep new traffic on the B0 sequence. Rehearsal uses a separate episode ID."""
 
@@ -120,7 +157,7 @@ class Retention(Schedule):
         cuts = self.spec["cuts"]
         index = 0 if m["cut"] is None else cuts.index(m["cut"]) + 1
         if (index >= len(cuts) or report["cut"] != cuts[index] or
-                not 0 <= report["steps"] <= self.spec["allowance"]):
+                not 0 <= report["steps"] <= self.spec["allowance"] + self.spec.get("confirm_cap", 0)):
             raise ValueError("Out-of-order or over-budget screening")
         pool = report["pool"]
         if (len({p["index"] for p in pool}) != len(pool) or
@@ -132,7 +169,9 @@ class Retention(Schedule):
         if self.by_step:
             self.rng.shuffle(m["pool"])
             for entry in m["pool"]:
-                entry.update(used=0, completed=0)
+                entry.update(used=0, completed=0, natural=0, arrivals=0, confidence=1.0)
+            if "confirm_cap" in self.spec:
+                step_budget.assign_confidence(self.spec, m["pool"], report)
             count = sum(step_budget.category(p) for p in pool)
             target = regression_quota(self.spec, len(pool), count)
             m["step_budget"] = step_budget.allocation(self.spec, len(pool), target)
@@ -194,6 +233,9 @@ class Retention(Schedule):
                 raise ValueError("Premature budget truncation")
             m["step_budget"]["truncated"][step_budget.category(entry)] += 1
         entry["completed"] += 1
+        if self.by_step and outcome != step_budget.LIMIT:
+            entry["natural"] += 1
+            entry["arrivals"] += int(outcome == "Arrived")
         if self.spec["feedback"]:
             entry["severity"] += self.spec["feedback"][outcome]
 

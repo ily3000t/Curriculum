@@ -17,6 +17,33 @@ def category(entry):
     return int(entry["previous"] == "Arrived")
 
 
+def assign_confidence(spec, pool, report):
+    extra = report["confirmation"]
+    records = extra["evidence"]
+    expected = {e["index"] for e in pool if category(e)}
+    if (len(records) != len(expected) or {r["index"] for r in records} != expected
+            or any(not 0 <= r["hits"] <= r["trials"] <= spec["confirm_rounds"] for r in records)
+            or extra["complete"] != all(r["trials"] == spec["confirm_rounds"] for r in records)
+            or not 0 <= extra["steps"] <= spec["confirm_cap"]
+            or not 0 <= report["steps"] - extra["steps"] <= spec["allowance"]):
+        raise ValueError("Inconsistent confirmation evidence")
+    if extra["complete"] and spec["use_confidence"]:
+        hits = {r["index"]: r["hits"] for r in records}
+        for entry in pool:
+            if category(entry):
+                entry["confidence"] = 1 + hits[entry["index"]] / spec["confirm_rounds"]
+
+
+def priority(spec, entry):
+    if not category(entry):
+        return 1.0
+    weight = entry["confidence"]
+    if spec.get("use_recovery"):
+        p = (1 + entry["arrivals"]) / (3 + entry["natural"])
+        weight *= 4 * p * (1 - p)
+    return weight
+
+
 def remaining(spec, ledger, entry):
     i = category(entry)
     return min(ledger["target"][i] - ledger["used"][i],
@@ -26,14 +53,17 @@ def remaining(spec, ledger, entry):
 def choose(spec, memory):
     ledger = memory["step_budget"]
 
-    def order(entry):
+    def fraction(entry):
         i = category(entry)
-        return ledger["used"][i] / ledger["target"][i], entry["used"]
+        return ledger["used"][i] / ledger["target"][i]
 
     active = [e for e in memory["pool"] if remaining(spec, ledger, e) > 0]
     if not active:
         raise ValueError("No available step quota")
-    return min(active, key=order)
+    # A priority can affect the order within a class, never the class tie-break.
+    selected = category(min(active, key=fraction))
+    return min((e for e in active if category(e) == selected),
+               key=lambda e: e["used"] / priority(spec, e))
 
 
 def charge(spec, memory, case, steps):
