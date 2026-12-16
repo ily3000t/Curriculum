@@ -17,6 +17,8 @@ from .schedule import METHODS
 
 RUNS = ROOT / "runs"
 OPTIONS = ("steps", "interval", "validation_episodes", "probe_episodes", "probe_horizon", "save_every")
+MATCHED_STUDIES = ("stage4d", "stage4e5")
+RETENTION_STUDIES = ("stage4c", *MATCHED_STUDIES)
 
 
 def read(path):
@@ -42,13 +44,13 @@ def exclusive(path):
 
 
 def options(cfg):
-    if cfg.get("study") in ("stage4c", "stage4d"):
+    if cfg.get("study") in RETENTION_STUDIES:
         return ("steps", "interval", "validation_episodes", "save_every")
     return OPTIONS
 
 
 def plan(cfg):
-    retention = cfg.get("study") in ("stage4c", "stage4d")
+    retention = cfg.get("study") in RETENTION_STUDIES
     keys = {*options(cfg), "device", "seeds"}
     if retention:
         keys.add("study")
@@ -60,7 +62,9 @@ def plan(cfg):
             or any(type(s) is not int or not 0 <= s <= 999 for s in seeds)):
         raise ValueError("Expected unique training seeds in [0, 999]")
     if retention:
-        if cfg["study"] == "stage4d":
+        if cfg["study"] == "stage4e5":
+            from .stage4e5 import ARMS
+        elif cfg["study"] == "stage4d":
             from .stage4d import ARMS
         else:
             from .stage4c import ARMS
@@ -143,7 +147,7 @@ def execute(directory, batch):
                     return
                 if checkout(ROOT) != batch["sha"] or checkout(DAROM) != REVISION:
                     raise RuntimeError("Checkout changed during batch")
-                if cfg.get("study") == "stage4d":
+                if cfg.get("study") in MATCHED_STUDIES:
                     command = matched_arguments(cfg, job, source, jobs[0])
                 else:
                     command = arguments(cfg, job, source)
@@ -188,9 +192,11 @@ def execute(directory, batch):
             job.update(status="completed", run_id=path.name, validation_auc=summary["validation_auc"])
             paths.append(path)
             publish()
-        if cfg.get("study") in ("stage4c", "stage4d"):
+        if cfg.get("study") in RETENTION_STUDIES:
             from .stage4c import aggregate
-            if cfg["study"] == "stage4d":
+            if cfg["study"] == "stage4e5":
+                from .stage4e5 import compare as compare_retention
+            elif cfg["study"] == "stage4d":
                 from .stage4d import compare as compare_retention
             else:
                 from .stage4c import compare as compare_retention
