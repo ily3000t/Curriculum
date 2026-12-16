@@ -2,11 +2,25 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from curriculum.stage4c import regressions
-from curriculum.stage4d import ARMS, diagnose, exposure, origin
+from curriculum.stage4c import aggregate, regressions
+from curriculum.stage4d import ARMS, PAIRS, diagnose, exposure, origin
 
 
 class MatchedAnalysisTests(unittest.TestCase):
+    def test_aggregate_uses_all_matched_methods_and_only_planned_contrasts(self):
+        records = {}
+        for seed in (37, 59):
+            records[str(seed)] = dict(seed=seed, arms={m: dict(metrics=dict(auc=seed/100)) for m in ARMS},
+                                      contrasts={f"{a}-{b}": dict(delta=dict(fr=None)) for a, b in PAIRS})
+        result = aggregate(records)
+        self.assertEqual(list(result["means"]), list(ARMS))
+        self.assertEqual(result["means"]["d3"]["auc"], .48)
+        self.assertEqual(len(result["differences"]), 6)
+        self.assertIsNone(result["differences"]["d3-d2"]["fr"])
+        del records["59"]["arms"]["d0"]
+        with self.assertRaisesRegex(ValueError, "Different methods"):
+            aggregate(records)
+
     def test_prefix_identity_survives_child_restart_at_same_training_step(self):
         prefix = dict(kind="hard_prefix", steps=400, budget=400, source="prefix", sha256="hash")
         child = dict(steps=400, budget=411, source="first")

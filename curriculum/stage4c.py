@@ -140,10 +140,13 @@ def aggregate(results):
 
     entries = list(results.values())
     require(entries and all(k == str(v["seed"]) for k, v in results.items()), "Invalid seed results")
+    methods = entries[0]["arms"].keys()
+    pairs = entries[0]["contrasts"].keys()
+    require(all(s["arms"].keys() == methods and s["contrasts"].keys() == pairs for s in entries),
+            "Different methods or contrasts across seeds")
     return dict(seeds=results,
-                means={m: average([s["arms"][m]["metrics"] for s in entries]) for m in ARMS},
-                differences={k: average([s["contrasts"][k]["delta"] for s in entries])
-                             for k in entries[0]["contrasts"]})
+                means={m: average([s["arms"][m]["metrics"] for s in entries]) for m in methods},
+                differences={k: average([s["contrasts"][k]["delta"] for s in entries]) for k in pairs})
 
 
 def verify(directory, *, study="stage4c", methods=ARMS, analyze=compare):
