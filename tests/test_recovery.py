@@ -12,6 +12,7 @@ import torch
 from stable_baselines3 import SAC
 
 from curriculum.recovery import load, restore, save
+from curriculum.baseline import fork_hard
 from curriculum.retention import Retention, protocol
 from curriculum.records import simulation_args
 from curriculum.schedule import Schedule
@@ -142,3 +143,28 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(wrapper.schedule.memory, env.schedule.memory)
         self.assertEqual(wrapper.schedule.memory["remaining"], 0)
         self.assertTrue(all(torch.equal(a, b) for a, b in zip(model.policy.parameters(), other.policy.parameters())))
+
+    def test_hard_prefix_only_accepts_the_same_configuration_and_midpoint(self):
+        hard = dict(seed=37, steps=800, interval=200, method="hard")
+        cfg = dict(hard, method="d3", retention=protocol("d3", 800, 200))
+        self.meta["config"]["resolved"] = cfg
+        (self.root / "run.json").write_text(json.dumps(dict(
+            purpose="baseline-hard", config=dict(resolved=hard))))
+        state = dict(steps=400, probes=0, memory=None, episodes=4, starts=dict(hard=4))
+        progress = dict(history=[dict(budget=i*200, starts_per_level=dict(hard=i*2)) for i in range(3)])
+
+        def load_hard(source, destination, manifest):
+            self.assertEqual(manifest["config"]["resolved"], hard)
+            manifest["resume"] = dict(source=source.name)
+            return state, progress
+
+        with patch("curriculum.baseline.recovery.load", side_effect=load_hard):
+            fork_hard(self.root, self.dest, self.meta)
+            self.assertEqual(progress["history"][2]["exposure"]["fresh"], 4)
+            self.assertEqual(self.meta["resume"]["kind"], "hard_prefix")
+            state["steps"] = 401
+            with self.assertRaisesRegex(ValueError, "midpoint"):
+                fork_hard(self.root, self.dest, self.meta)
+            cfg["seed"] = 59
+            with self.assertRaisesRegex(ValueError, "matching Hard"):
+                fork_hard(self.root, self.dest, self.meta)

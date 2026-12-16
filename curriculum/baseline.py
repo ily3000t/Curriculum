@@ -20,7 +20,7 @@ from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
 from .online import evaluate_screen
 from .records import LEVELS, digest, experiment, scenario, simulation_args, write_json
-from .retention import SCREENED, Retention, protocol
+from .retention import MATCHED, SCREENED, Retention, protocol
 from .schedule import METHODS, Schedule, normalized_area
 from .train import SAC_PARAMS, TrainingEpisodes
 
@@ -92,7 +92,31 @@ class Progress(BaseCallback):
         return True
 
 
-def run(cfg, *, resume=None, pause_after=None, pause_file=None):
+def fork_hard(source, directory, manifest):
+    """Restore an exact Hard midpoint, changing only the future sampling policy."""
+    cfg = manifest["config"]["resolved"]
+    if cfg["method"] not in MATCHED:
+        raise ValueError("Only matched arms may share a Hard prefix")
+    hard = dict(cfg, method="hard")
+    del hard["retention"]
+    source_meta = json.loads((source / "run.json").read_text(encoding="utf-8"))
+    if source_meta["purpose"] != "baseline-hard" or source_meta["config"]["resolved"] != hard:
+        raise ValueError("Expected a matching Hard training run")
+    original = dict(manifest, config=dict(manifest["config"], resolved=hard))
+    state, progress = recovery.load(source, directory, original)
+    grid = [0, cfg["interval"], 2 * cfg["interval"]]
+    if (state["steps"] != grid[-1] or state["probes"] or state["memory"] is not None
+            or [item["budget"] for item in progress["history"]] != grid
+            or state["episodes"] != state["starts"].get("hard")):
+        raise ValueError("Expected the unscreened Hard midpoint")
+    manifest["resume"] = dict(original["resume"], kind="hard_prefix")
+    for item in progress["history"]:
+        item["exposure"] = dict(fresh=item["starts_per_level"].get("hard", 0),
+                                rehearsals=0, regressions=0, rehearsal_steps=0)
+    return state, progress
+
+
+def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
     validate_config(cfg)
     adaptive = cfg["method"] in SCREENED
     schedule = (Retention(cfg) if adaptive else
@@ -114,8 +138,11 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
     with experiment("baseline-"+cfg["method"], cfg, cases, deviations=notes) as (directory, manifest):
         ledger = directory / "training.jsonl"
         state = None
-        if resume:
-            state, progress = recovery.load(resume, directory, manifest)
+        if resume or fork:
+            if fork:
+                state, progress = fork_hard(fork, directory, manifest)
+            else:
+                state, progress = recovery.load(resume, directory, manifest)
             if pause_after is not None and pause_after <= state["steps"]:
                 raise ValueError("Pause target already reached")
         else:
@@ -128,7 +155,7 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                 f"screen-{t}/commands.jsonl" for t in cfg["retention"]["cuts"]]
             manifest["seeds"]["screening"] = cfg["seed"]
         manifest["command"]["simulation_argv"] = simulation_plan(
-            directory, points, valid, probes, progress["history"], resume)
+            directory, points, valid, probes, progress["history"], resume or fork)
         write_json(directory / "run.json", manifest)
 
         with ledger.open("a" if resume else "x", encoding="utf-8") as journal, \
@@ -143,6 +170,10 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                 if progress["initial"] != initial:
                     raise ValueError("Initial policy mismatch")
                 manifest["resume"]["replayed_simulation_steps"] = recovery.restore(state, model, env)
+                if fork:
+                    schedule.memory["fresh"] = env.episodes
+                    if parameter_hash(model) != progress["history"][-1]["policy_sha256"]:
+                        raise ValueError("Hard midpoint policy changed")
                 manifest["resume"]["simulation_argv"] = raw.session.args
                 write_json(directory / "run.json", manifest)
                 del state
@@ -167,6 +198,24 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                 rows = pool.submit(evaluate_group, folder, cfg, block, path).result()
                 durations[kind] += time.perf_counter()-start
                 return rows
+
+            def refresh(previous, item):
+                start = time.perf_counter()
+                weights = {x["budget"]: x["checkpoint_sha256"] for x in (previous, item)}
+                report = pool.submit(evaluate_screen, directory, cfg, item["budget"],
+                                     model.num_timesteps, weights).result()
+                durations["screening"] += time.perf_counter()-start
+                schedule.refresh(report)
+                progress["probe_sim"] += report["simulation_steps"]
+                item["screen"] = report
+
+            if fork:
+                refresh(history[-2], history[-1])
+                write_json(directory / "curve.json", history)
+                monitor.init_callback(model)
+                monitor.publish()
+                if snapshot():
+                    return
 
             for t in points[len(history):]:
                 if t and schedule.spent >= t:
@@ -205,14 +254,7 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
                 if adaptive:
                     item["exposure"] = schedule.exposure()
                     if t in cfg["retention"]["cuts"]:
-                        start = time.perf_counter()
-                        weights = {x["budget"]: x["checkpoint_sha256"] for x in (history[-1], item)}
-                        report = pool.submit(evaluate_screen, directory, cfg, t,
-                                             model.num_timesteps, weights).result()
-                        durations["screening"] += time.perf_counter()-start
-                        schedule.refresh(report)
-                        progress["probe_sim"] += report["simulation_steps"]
-                        item["screen"] = report
+                        refresh(history[-1], item)
                 history.append(item)
                 write_json(directory / "curve.json", history)
                 if 0 < t < cfg["steps"]:
@@ -241,7 +283,9 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resume", type=Path, help="source run with a verified resume.json")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--resume", type=Path, help="source run with a verified resume.json")
+    sources.add_argument("--fork-hard", type=Path, help="matched arm from the verified Hard midpoint")
     parser.add_argument("--pause-after", type=int, help="pause at this absolute training step")
     parser.add_argument("--pause-file", type=Path, help="additional pause signal for a batch")
     parser.add_argument("--method", choices=METHODS + SCREENED)
@@ -255,6 +299,7 @@ def main():
     parser.add_argument("--device", choices=["cpu", "cuda"])
     options = vars(parser.parse_args())
     resume = options.pop("resume")
+    fork = options.pop("fork_hard")
     pause_after = options.pop("pause_after")
     pause_file = options.pop("pause_file")
     options = {k: v for k, v in options.items() if v is not None}
@@ -282,7 +327,7 @@ def main():
         parser.error("Pause at a positive training step before the end of the budget")
     if cfg["device"] == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA is unavailable")
-    run(cfg, resume=resume, pause_after=pause_after, pause_file=pause_file)
+    run(cfg, resume=resume, pause_after=pause_after, pause_file=pause_file, fork=fork)
 
 
 if __name__ == "__main__":
