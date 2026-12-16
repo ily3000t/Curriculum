@@ -226,6 +226,14 @@ $analysis = Read-Host '输入 4E.1 分析目录'
 .\.venv\Scripts\python.exe -m curriculum.confidence $analysis --verify
 ```
 
+[4E.2](summaries/stage-4e2.md)从同一回放诊断到达后不同失败的转换，不改变训练器。`$panel` 指向 4E.1 的回放目录。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.stage4e2 $panel
+$endpoints = Read-Host '输入 4E.2 分析目录'
+.\.venv\Scripts\python.exe -m curriculum.stage4e2 $endpoints --verify
+```
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
