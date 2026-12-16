@@ -1,10 +1,23 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from curriculum.stage4c import regressions
-from curriculum.stage4d import ARMS, diagnose, exposure
+from curriculum.stage4d import ARMS, diagnose, exposure, origin
 
 
 class MatchedAnalysisTests(unittest.TestCase):
+    def test_prefix_identity_survives_child_restart_at_same_training_step(self):
+        prefix = dict(kind="hard_prefix", steps=400, budget=400, source="prefix", sha256="hash")
+        child = dict(steps=400, budget=411, source="first")
+        parent = dict(purpose="baseline-d1", resume=prefix)
+        current = dict(purpose="baseline-d1", resume=child)
+        with patch("curriculum.stage4d.read", side_effect=[current, parent]):
+            self.assertEqual(origin(Path("runs/new"), 400, "d1"), (Path("runs/prefix"), "hash"))
+        with patch("curriculum.stage4d.read", return_value=current):
+            with self.assertRaisesRegex(ValueError, "Cycle"):
+                origin(Path("runs/new"), 400, "d1")
+
     def test_common_denominator_requires_success_in_all_five_arms(self):
         rows = {m: [["Arrived"], ["Arrived"], ["Collision"]] for m in ARMS}
         rows["d0"][1] = ["Collision"]

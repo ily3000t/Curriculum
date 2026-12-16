@@ -6,7 +6,8 @@ from collections import Counter
 from pathlib import Path
 
 from . import stage4c
-from .audit import lines, require
+from .audit import lines, read, require
+from .records import digest
 from .retention import MATCHED, protocol, regression_quota
 
 ARMS = ("hard", *MATCHED)
@@ -58,6 +59,23 @@ def diagnose(arms, choices):
                 changed_regression_slots=changed, feedback_identifiable=complete and bool(changed))
 
 
+def origin(path, cut, method):
+    """Follow ordinary recovery attempts back to the actual branching snapshot."""
+    visited = set()
+    while path.name not in visited:
+        visited.add(path.name)
+        meta = read(path / "run.json")
+        resume = meta.get("resume")
+        require(resume and meta["purpose"] == "baseline-" + method, "Missing shared snapshot")
+        source = path.parent / resume["source"]
+        require(source.parent == path.parent and source.name not in (".", ".."), "Invalid snapshot path")
+        if resume.get("kind") == "hard_prefix" or (method == "hard" and resume["steps"] == cut):
+            require(resume["steps"] == resume["budget"] == cut, "Wrong fork point")
+            return source, resume["sha256"]
+        path = source
+    raise ValueError("Cycle in snapshot history")
+
+
 def compare(paths):
     result = stage4c.compare(paths, methods=ARMS, pairs=PAIRS)
     require(result["matching_prefix"] and result["matching_first_screen"],
@@ -66,10 +84,12 @@ def compare(paths):
     root = paths[0].parent
     choices = {}
     prefix = None
+    sources = set()
     for method in ARMS:
         arm = arms[method]
         ledger = lines(root / arm["run_id"] / "training.jsonl")
         cut = (arm["training_steps"] + arm["probe_steps"]) // 2
+        sources.add(origin(root / arm["run_id"], cut, method))
         through, trace = 0, []
         for j, start in enumerate(ledger[::2]):
             trace.append(start["case"])
@@ -85,6 +105,13 @@ def compare(paths):
         require(trace == prefix, "Different training prefix")
         if method in MATCHED:
             choices[method] = exposure(ledger, arm, method)
+    require(len(sources) == 1, "Different Hard snapshots")
+    source, checksum = sources.pop()
+    pointer = read(source / "resume.json")
+    require(pointer["steps"] == pointer["budget"] == cut and pointer["slot"] in (0, 1)
+            and pointer["sha256"] == checksum
+            and digest(source / f"resume-{pointer['slot']}.pt") == checksum, "Changed Hard snapshot")
+    result["shared_prefix"] = dict(run_id=source.name, sha256=checksum, steps=pointer["steps"])
     result["diagnosis"] = diagnose(arms, choices)
     return result
 
