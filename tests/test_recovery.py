@@ -118,3 +118,27 @@ class RecoveryTests(unittest.TestCase):
         (self.root / f"resume-{slot}.pt").write_bytes(b"incomplete")
         with self.assertRaisesRegex(ValueError, "checksum"):
             load(self.root, self.dest, self.meta)
+
+    def test_matched_rehearsal_resumes_with_feedback_and_quota(self):
+        def build():
+            model, env = agent(self.root)
+            env.schedule = Retention(dict(method="d3", steps=800, interval=200,
+                                          curriculum_seed=19, retention=protocol("d3", 800, 200)))
+            return model, env
+
+        model, env = build()
+        model.learn(8)
+        env.schedule.refresh(dict(cut=400, steps=23, pool=[
+            dict(index=0, previous="Arrived"), dict(index=1, previous="Arrived")]))
+        model.learn(82, reset_num_timesteps=False)
+        self.assertEqual(env.schedule.exposure()["rehearsals"], 2)
+        self.assertEqual(sum(p["completed"] for p in env.schedule.memory["pool"]), 1)
+        save(self.root, self.meta, model, env, self.progress)
+        model.learn(84, reset_num_timesteps=False)
+        other, wrapper = build()
+        state, _ = load(self.root, self.dest, self.meta)
+        restore(state, other, wrapper)
+        other.learn(84, reset_num_timesteps=False)
+        self.assertEqual(wrapper.schedule.memory, env.schedule.memory)
+        self.assertEqual(wrapper.schedule.memory["remaining"], 0)
+        self.assertTrue(all(torch.equal(a, b) for a, b in zip(model.policy.parameters(), other.policy.parameters())))

@@ -74,6 +74,8 @@ class TrainingEpisodes(gym.Wrapper):
             outcome = info["message"]
             if outcome not in TERMINALS:
                 raise ValueError(outcome)
+            if "rehearsal" in self.case:
+                self.schedule.finish_rehearsal(self.case, outcome)
             self.outcomes[outcome] += 1
             record(self.journal, dict(index=self.episodes-1, outcome=outcome,
                                       steps=self.length, reward=self.episode_return))

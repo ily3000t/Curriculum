@@ -5,15 +5,36 @@ from .records import scenario
 from .schedule import Schedule
 
 RETENTION = ("m1", "m2")
+MATCHED = ("d0", "d1", "d2", "d3")
+SCREENED = RETENTION + MATCHED
+SEVERITY = {"Arrived": 0, "Max Steps": 1, "Emergency Stopping": 1, "Collision": 2}
 
 
 def protocol(method, steps, interval):
-    if method not in RETENTION or steps != 4 * interval or interval <= 100:
+    if method not in SCREENED or steps != 4 * interval or interval <= 100:
         raise ValueError("Retention requires four equal intervals longer than SAC warmup")
     # Even in a scaled smoke run the second window must not reuse the first.
-    return dict(cuts=[2 * interval, 3 * interval], window=min(interval - steps // 20, 10_000),
+    spec = dict(cuts=[2 * interval, 3 * interval], window=min(interval - steps // 20, 10_000),
                 allowance=steps // 20, every=10, slots_per_case=2, max_uses=4,
-                regression_weight=2 if method == "m2" else 1)
+                regression_weight=2 if method in ("m2", "d2", "d3") else 1)
+    if method in MATCHED:
+        spec.update(cuts=[2 * interval], slots_per_case=0 if method == "d0" else 2,
+                    feedback=dict(SEVERITY) if method == "d3" else None)
+    return spec
+
+
+def regression_quota(spec, size, regressions):
+    """Round the weighted target half-up, reserving one visit for each case."""
+    if not 0 <= regressions <= size:
+        raise ValueError("Invalid regression count")
+    slots = spec["slots_per_case"] * size
+    if not slots:
+        return 0
+    weight = spec["regression_weight"] * regressions
+    ordinary = size - regressions
+    denom = weight + ordinary
+    target = (2 * slots * weight + denom) // (2 * denom)
+    return min(target, slots - ordinary, spec["max_uses"] * regressions)
 
 
 def collisions(ledger, seed, through, window):
@@ -82,6 +103,7 @@ class Retention(Schedule):
     def __init__(self, cfg):
         super().__init__("hard", cfg["curriculum_seed"], cfg["steps"])
         self.spec = cfg["retention"]
+        self.matched = cfg["method"] in MATCHED
         if self.spec != protocol(cfg["method"], cfg["steps"], cfg["interval"]):
             raise ValueError("Incompatible retention protocol")
         self.memory = dict(cut=None, since=0, fresh=0, rehearsals=0, regressions=0,
@@ -89,8 +111,9 @@ class Retention(Schedule):
 
     def refresh(self, report):
         m = self.memory
-        expected = self.spec["cuts"][0] if m["cut"] is None else self.spec["cuts"][1]
-        if (report["cut"] != expected or m["cut"] == expected or
+        cuts = self.spec["cuts"]
+        index = 0 if m["cut"] is None else cuts.index(m["cut"]) + 1
+        if (index >= len(cuts) or report["cut"] != cuts[index] or
                 not 0 <= report["steps"] <= self.spec["allowance"]):
             raise ValueError("Out-of-order or over-budget screening")
         pool = report["pool"]
@@ -98,22 +121,63 @@ class Retention(Schedule):
                 any(not 0 <= p["index"] < m["fresh"] or p["previous"] not in TERMINALS for p in pool)):
             raise ValueError("Unknown or duplicate training source")
         self.probe_steps += report["steps"]
-        m.update(cut=expected, since=0, remaining=len(pool) * self.spec["slots_per_case"],
+        m.update(cut=cuts[index], since=0, remaining=len(pool) * self.spec["slots_per_case"],
                  pool=[dict(p, uses=0) for p in pool])
+        if self.matched and m["remaining"]:
+            self.rng.shuffle(m["pool"])
+            for entry in m["pool"]:
+                entry.update(completed=0, severity=0)
+            count = sum(p["previous"] == "Arrived" for p in pool)
+            extra = regression_quota(self.spec, len(pool), count) - count
+            m["second_pass"] = [True] * extra + [False] * (len(pool) - extra)
+            self.rng.shuffle(m["second_pass"])
 
     def distribution(self):
+        if self.matched:
+            raise ValueError("Matched methods use fixed quotas")
         active = [p for p in self.memory["pool"] if p["uses"] < self.spec["max_uses"]]
         weights = [self.spec["regression_weight"] if p["previous"] == "Arrived" else 1 for p in active]
         total = sum(weights)
         return active, [w / total for w in weights]
+
+    def _choose(self):
+        if not self.matched:
+            active, probabilities = self.distribution()
+            return active[int(self.rng.choice(len(active), p=probabilities))]
+        m = self.memory
+        pool, i = m["pool"], m["rehearsals"]
+        if i < len(pool):
+            return pool[i]
+        regression = m["second_pass"][i - len(pool)]
+        active = [p for p in pool if (p["previous"] == "Arrived") == regression
+                  and p["uses"] < self.spec["max_uses"]]
+
+        def priority(entry):
+            severity = 0
+            if regression and self.spec["feedback"]:
+                severity = entry["severity"] / entry["completed"]
+            return -severity, entry["uses"]
+
+        return min(active, key=priority)
+
+    def finish_rehearsal(self, case, outcome):
+        if not self.matched:
+            return
+        m = self.memory
+        entry = next((p for p in m["pool"] if p["index"] == case["index"]), None)
+        if (not entry or case["cut"] != m["cut"] or entry["completed"] + 1 != entry["uses"]
+                or outcome not in TERMINALS):
+            raise ValueError("Invalid rehearsal result")
+        entry["completed"] += 1
+        if self.spec["feedback"]:
+            entry["severity"] += self.spec["feedback"][outcome]
 
     def next_case(self, seed, episode):
         m = self.memory
         self.next_level()
         m["since"] += 1
         if m["remaining"] and m["since"] % self.spec["every"] == 0:
-            active, probabilities = self.distribution()
-            entry = active[int(self.rng.choice(len(active), p=probabilities))]
+            entry = self._choose()
             entry["uses"] += 1
             m["remaining"] -= 1
             m["rehearsals"] += 1

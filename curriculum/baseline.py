@@ -20,7 +20,7 @@ from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
 from .online import evaluate_screen
 from .records import LEVELS, digest, experiment, scenario, simulation_args, write_json
-from .retention import RETENTION, Retention, protocol
+from .retention import SCREENED, Retention, protocol
 from .schedule import METHODS, Schedule, normalized_area
 from .train import SAC_PARAMS, TrainingEpisodes
 
@@ -43,7 +43,7 @@ def validate_config(cfg):
         raise ValueError("Interval must cover SAC warmup; validation needs at least one episode")
     if not 0 <= cfg["seed"] <= 999:
         raise ValueError("Expected a seed in [0, 999]")
-    if cfg["method"] in RETENTION:
+    if cfg["method"] in SCREENED:
         if cfg.get("retention") != protocol(cfg["method"], total, interval):
             raise ValueError("Missing or changed retention settings")
         if cfg["safety"] or cfg["delay_mode"] != "uniform" or cfg["max_delay"] != 20:
@@ -94,7 +94,7 @@ class Progress(BaseCallback):
 
 def run(cfg, *, resume=None, pause_after=None, pause_file=None):
     validate_config(cfg)
-    adaptive = cfg["method"] in RETENTION
+    adaptive = cfg["method"] in SCREENED
     schedule = (Retention(cfg) if adaptive else
                 Schedule(cfg["method"], cfg["curriculum_seed"], cfg["steps"], cfg["random_fraction"]))
     valid = [scenario("validation", cfg["validation_seed"], "hard", i)
@@ -109,6 +109,8 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None):
         notes = ["Hard only. Screen completed fresh training collisions on CPU.",
                  "All screening actions charged. No screening transitions in the training buffer.",
                  "One rehearsal opportunity per ten starts after each refresh, no forced termination."]
+        if cfg["method"] == "d0":
+            notes[-1] = "Screening cost control. Only fresh Hard cases are trained."
     with experiment("baseline-"+cfg["method"], cfg, cases, deviations=notes) as (directory, manifest):
         ledger = directory / "training.jsonl"
         state = None
@@ -242,7 +244,7 @@ def main():
     parser.add_argument("--resume", type=Path, help="source run with a verified resume.json")
     parser.add_argument("--pause-after", type=int, help="pause at this absolute training step")
     parser.add_argument("--pause-file", type=Path, help="additional pause signal for a batch")
-    parser.add_argument("--method", choices=METHODS + RETENTION)
+    parser.add_argument("--method", choices=METHODS + SCREENED)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--interval", type=int)
     parser.add_argument("--seed", type=int)
@@ -272,9 +274,9 @@ def main():
                    max_delay=20, gru=GRU, sac=SAC_PARAMS)
         cfg.update(options)
         cfg["curriculum_seed"] = 10_000 + cfg["seed"]
-        if cfg["method"] in RETENTION:
+        if cfg["method"] in SCREENED:
             if {"probe_episodes", "probe_horizon"} & options.keys():
-                parser.error("M1 and M2 derive the screening allowance from the total budget")
+                parser.error("Screened methods derive the allowance from the total budget")
             cfg["retention"] = protocol(cfg["method"], cfg["steps"], cfg["interval"])
     if pause_after is not None and not 0 < pause_after < cfg["steps"]:
         parser.error("Pause at a positive training step before the end of the budget")
