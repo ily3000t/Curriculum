@@ -238,6 +238,20 @@ $endpoints = Read-Host '输入 4E.2 分析目录'
 
 [4E.4 复核和优先级](docs/stage-4e4.md)分开比较复核成本、可信度和恢复潜力。[短程验收](summaries/stage-4e4.md)核对无退步候选时的行为。
 
+[4E.5 七组消融](docs/stage-4e5.md)在两个开发种子上比较 Hard、D0、D2 和 E0–E3。[结果](summaries/stage-4e5.md)列出各组 AUC、退步率、预算与实际选择。D2 的平均 AUC 最高。完整方法 E3 相对 Hard 的末次到达率更高，但曲线面积较低。
+
+按需运行 CPU 短队列或 GPU 开发队列。队列使用同一个本机锁，请逐个运行。用本次打印的队列目录生成报告和复算。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.pilot --config configs/stage4e5-smoke.json
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --config configs/stage4e5.json
+$pilot = Read-Host '输入本次 4E.5 队列目录'
+.\.venv\Scripts\python.exe -m curriculum.report $pilot
+.\.venv\Scripts\python.exe -m curriculum.stage4e5 $pilot
+```
+
+`summary.json` 中每个种子的 `screening` 列出原始费用、额外费用和逐条复核证据，`matching_step_use` 检查 E0–E3 的分类实付步数。`contrasts` 中的 `regressions.changed_positions` 从 1 开始，只比较双方都执行的退步重练，`extra_starts` 另列尾部次数差。选择相同时不能判断更改优先级的收益。
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
