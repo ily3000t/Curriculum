@@ -156,6 +156,8 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
             manifest["command"]["screening_argv_ledgers"] = [
                 f"screen-{t}/commands.jsonl" for t in cfg["retention"]["cuts"]]
             manifest["seeds"]["screening"] = cfg["seed"]
+            if "confirm_root" in cfg["retention"]:
+                manifest["seeds"]["confirmation_root"] = cfg["retention"]["confirm_root"]
         manifest["command"]["simulation_argv"] = simulation_plan(
             directory, points, valid, probes, progress["history"], resume or fork)
         write_json(directory / "run.json", manifest)

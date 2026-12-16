@@ -72,6 +72,8 @@ def simulation_args(case, directory):
     suffix = f"-repeat-{case['rehearsal']}" if "rehearsal" in case else ""
     if case.get("phase") == "stage4b":
         suffix = f"-policy-{case['checkpoint']}"
+        if "confirmation_stream" in case:
+            suffix += f"-confirm-{case['confirmation_stream']}"
     return [
         str(Path(os.environ["SUMO_HOME"]) / "bin" / ("sumo.exe" if os.name == "nt" else "sumo")),
         "-c", str(files / "mergingP.sumocfg"),
