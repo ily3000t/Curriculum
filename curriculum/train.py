@@ -14,6 +14,7 @@ import torch
 from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import BaseCallback
 
+from . import step_budget
 from .darom import open_env, TERMINALS
 from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
@@ -34,6 +35,7 @@ class TrainingEpisodes(gym.Wrapper):
     def __init__(self, env, directory, seed, journal, *, schedule=None):
         super().__init__(env)
         self.schedule = schedule
+        self.restoring = False
         self.directory, self.train_seed, self.journal = directory, seed, journal
         self.episodes = 0
         self.replay_level = None
@@ -66,13 +68,17 @@ class TrainingEpisodes(gym.Wrapper):
         obs, reward, terminated, truncated, info = self.env.step(action)
         self.episode_return += reward
         self.length += 1
-        if self.schedule is not None:
+        if self.schedule is not None and not self.restoring:
             self.schedule.control[self.level] += 1
             if "rehearsal" in self.case:
-                self.schedule.memory["rehearsal_steps"] += 1
+                self.schedule.charge_rehearsal(self.case, 1)
+        budget_stop = not (terminated or truncated) and self.case.get("rehearsal_limit") == self.length
+        if budget_stop:
+            truncated = True
+            info = dict(info, message=step_budget.LIMIT)
         if terminated or truncated:
             outcome = info["message"]
-            if outcome not in TERMINALS:
+            if not budget_stop and outcome not in TERMINALS:
                 raise ValueError(outcome)
             if "rehearsal" in self.case:
                 self.schedule.finish_rehearsal(self.case, outcome)

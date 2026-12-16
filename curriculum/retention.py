@@ -1,12 +1,15 @@
 """Training-only collision screening and bounded Hard scenario rehearsal."""
 
+from . import step_budget
 from .darom import TERMINALS
 from .records import scenario
 from .schedule import Schedule
 
 RETENTION = ("m1", "m2")
 MATCHED = ("d0", "d1", "d2", "d3")
-SCREENED = RETENTION + MATCHED
+STEP_METHODS = ("e0",)
+BRANCHABLE = MATCHED + STEP_METHODS
+SCREENED = RETENTION + BRANCHABLE
 SEVERITY = {"Arrived": 0, "Max Steps": 1, "Emergency Stopping": 1, "Collision": 2}
 
 
@@ -16,10 +19,12 @@ def protocol(method, steps, interval):
     # Even in a scaled smoke run the second window must not reuse the first.
     spec = dict(cuts=[2 * interval, 3 * interval], window=min(interval - steps // 20, 10_000),
                 allowance=steps // 20, every=10, slots_per_case=2, max_uses=4,
-                regression_weight=2 if method in ("m2", "d2", "d3") else 1)
-    if method in MATCHED:
+                regression_weight=2 if method in ("m2", "d2", "d3", *STEP_METHODS) else 1)
+    if method in BRANCHABLE:
         spec.update(cuts=[2 * interval], slots_per_case=0 if method == "d0" else 2,
                     feedback=dict(SEVERITY) if method == "d3" else None)
+    if method in STEP_METHODS:
+        spec.update(step_unit=step_budget.UNIT, step_cap=steps // 40)
     return spec
 
 
@@ -103,7 +108,8 @@ class Retention(Schedule):
     def __init__(self, cfg):
         super().__init__("hard", cfg["curriculum_seed"], cfg["steps"])
         self.spec = cfg["retention"]
-        self.matched = cfg["method"] in MATCHED
+        self.matched = cfg["method"] in BRANCHABLE
+        self.by_step = cfg["method"] in STEP_METHODS
         if self.spec != protocol(cfg["method"], cfg["steps"], cfg["interval"]):
             raise ValueError("Incompatible retention protocol")
         self.memory = dict(cut=None, since=0, fresh=0, rehearsals=0, regressions=0,
@@ -123,7 +129,15 @@ class Retention(Schedule):
         self.probe_steps += report["steps"]
         m.update(cut=cuts[index], since=0, remaining=len(pool) * self.spec["slots_per_case"],
                  pool=[dict(p, uses=0) for p in pool])
-        if self.matched and m["remaining"]:
+        if self.by_step:
+            self.rng.shuffle(m["pool"])
+            for entry in m["pool"]:
+                entry.update(used=0, completed=0)
+            count = sum(step_budget.category(p) for p in pool)
+            target = regression_quota(self.spec, len(pool), count)
+            m["step_budget"] = step_budget.allocation(self.spec, len(pool), target)
+            m["remaining"] = sum(m["step_budget"]["target"])
+        elif self.matched and m["remaining"]:
             self.rng.shuffle(m["pool"])
             for entry in m["pool"]:
                 entry.update(completed=0, severity=0)
@@ -141,6 +155,8 @@ class Retention(Schedule):
         return active, [w / total for w in weights]
 
     def _choose(self):
+        if self.by_step:
+            return step_budget.choose(self.spec, self.memory)
         if not self.matched:
             active, probabilities = self.distribution()
             return active[int(self.rng.choice(len(active), p=probabilities))]
@@ -160,14 +176,23 @@ class Retention(Schedule):
 
         return min(active, key=priority)
 
+    def charge_rehearsal(self, case, steps):
+        if self.by_step:
+            step_budget.charge(self.spec, self.memory, case, steps)
+        self.memory["rehearsal_steps"] += steps
+
     def finish_rehearsal(self, case, outcome):
         if not self.matched:
             return
         m = self.memory
         entry = next((p for p in m["pool"] if p["index"] == case["index"]), None)
         if (not entry or case["cut"] != m["cut"] or entry["completed"] + 1 != entry["uses"]
-                or outcome not in TERMINALS):
+                or (outcome not in TERMINALS and not (self.by_step and outcome == step_budget.LIMIT))):
             raise ValueError("Invalid rehearsal result")
+        if outcome == step_budget.LIMIT:
+            if step_budget.remaining(self.spec, m["step_budget"], entry) != 0:
+                raise ValueError("Premature budget truncation")
+            m["step_budget"]["truncated"][step_budget.category(entry)] += 1
         entry["completed"] += 1
         if self.spec["feedback"]:
             entry["severity"] += self.spec["feedback"][outcome]
@@ -179,12 +204,16 @@ class Retention(Schedule):
         if m["remaining"] and m["since"] % self.spec["every"] == 0:
             entry = self._choose()
             entry["uses"] += 1
-            m["remaining"] -= 1
+            if not self.by_step:
+                m["remaining"] -= 1
             m["rehearsals"] += 1
             regression = entry["previous"] == "Arrived"
             m["regressions"] += int(regression)
-            return dict(scenario("train", seed, "hard", entry["index"]),
+            case = dict(scenario("train", seed, "hard", entry["index"]),
                         rehearsal=episode, cut=m["cut"], regression=regression)
+            if self.by_step:
+                case["rehearsal_limit"] = step_budget.remaining(self.spec, m["step_budget"], entry)
+            return case
         case = scenario("train", seed, "hard", m["fresh"])
         m["fresh"] += 1
         return case

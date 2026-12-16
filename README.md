@@ -234,6 +234,8 @@ $endpoints = Read-Host '输入 4E.2 分析目录'
 .\.venv\Scripts\python.exe -m curriculum.stage4e2 $endpoints --verify
 ```
 
+[4E.3 控制步预算](docs/stage-4e3.md)分别限制普通困难和退步场景的重练步数。[短程验收及命令](summaries/stage-4e3.md)说明如何核对实际使用量和预算截断。
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |

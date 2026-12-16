@@ -62,6 +62,8 @@ def restore(state, model, env):
     env.replay_level = state["level"]
     env.case = state["active_case"]
     vec = model.get_env()
+    # Reconstruct SUMO only. The snapshot already includes every charged action.
+    env.restoring = True
     obs = vec.reset()
     actions = state["actions"].numpy()
     for i, action in enumerate(actions, start=steps - len(actions)):
@@ -75,6 +77,7 @@ def restore(state, model, env):
         raise RuntimeError("Reconstructed episode differs from snapshot")
     model._last_obs = obs
     model._last_episode_starts = np.array([not len(actions)])
+    env.restoring = False
     replayed = env.warmup_steps + len(actions)
     env.warmup_steps = state["warmup"]
     env.outcomes = Counter(state["outcomes"])
