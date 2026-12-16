@@ -210,6 +210,22 @@ $pilot = Read-Host '输入本次 4D 队列目录'
 
 `summary.json` 的 `shared_prefix` 指向同一种子的公共快照，`allocation` 区分计划名额和实际完成次数，`diagnosis.changed_regression_slots` 使用从 1 开始的重练序号标出 D2 和 D3 选到不同场景的位置。`feedback_identifiable` 表示完成了规定次数且场景选择确有变化，不能据此断言性能提升。
 
+## 阶段 4E　可信度、退化类型和实际重练预算
+
+[分阶段方案](docs/stage-4e.md)将离线诊断与训练分开。[4E.1 结果](summaries/stage-4e1.md)显示原始退步标签有区分力，追加复核的独立增益不确定。
+
+4E.1 需要本机已完成的 4C、4D 队列及其子运行。使用打印出的回放目录做分析，再用分析目录复算。回放固定为 CPU 确定性推理，使用训练环境的依赖版本。
+
+```powershell
+$q4c = Read-Host '输入 4C 队列目录'
+$q4d = Read-Host '输入 4D 队列目录'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.stage4e1 $q4c $q4d --workers 4
+$panel = Read-Host '输入 4E.1 回放目录'
+.\.venv\Scripts\python.exe -m curriculum.confidence $panel
+$analysis = Read-Host '输入 4E.1 分析目录'
+.\.venv\Scripts\python.exe -m curriculum.confidence $analysis --verify
+```
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
