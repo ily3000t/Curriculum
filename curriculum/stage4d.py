@@ -76,35 +76,37 @@ def origin(path, cut, method):
     raise ValueError("Cycle in snapshot history")
 
 
-def compare(paths):
-    result = stage4c.compare(paths, methods=ARMS, pairs=PAIRS)
-    require(result["matching_prefix"] and result["matching_first_screen"],
-            "Changed policies, validation records or screening pool before treatment")
+def training_trace(ledger, through):
+    """Keep the last open case but compare outcomes only through the shorter run."""
+    result = []
+    for i, start in enumerate(ledger[::2]):
+        result.append(start["case"])
+        if 2*i + 1 == len(ledger):
+            break
+        terminal = ledger[2*i+1]
+        through -= terminal["steps"]
+        if through < 0:
+            break
+        result.append(terminal)
+    return result
+
+
+def shared_training(root, result):
+    """Check the shared Hard state independently of the subsequent screening policy."""
+    require(result["matching_prefix"], "Changed policies or validation before treatment")
     arms = result["arms"]
-    root = paths[0].parent
-    choices = {}
+    ledgers = {}
     prefix = None
     sources = set()
-    for method in ARMS:
-        arm = arms[method]
+    for method, arm in arms.items():
         ledger = lines(root / arm["run_id"] / "training.jsonl")
+        ledgers[method] = ledger
         cut = (arm["training_steps"] + arm["probe_steps"]) // 2
         sources.add(origin(root / arm["run_id"], cut, method))
-        through, trace = 0, []
-        for j, start in enumerate(ledger[::2]):
-            trace.append(start["case"])
-            if 2*j + 1 == len(ledger):
-                break
-            terminal = ledger[2*j+1]
-            through += terminal["steps"]
-            if through > cut:
-                break
-            trace.append(terminal)
+        trace = training_trace(ledger, cut)
         if prefix is None:
             prefix = trace
         require(trace == prefix, "Different training prefix")
-        if method in MATCHED:
-            choices[method] = exposure(ledger, arm, method)
     require(len(sources) == 1, "Different Hard snapshots")
     source, checksum = sources.pop()
     pointer = read(source / "resume.json")
@@ -112,6 +114,15 @@ def compare(paths):
             and pointer["sha256"] == checksum
             and digest(source / f"resume-{pointer['slot']}.pt") == checksum, "Changed Hard snapshot")
     result["shared_prefix"] = dict(run_id=source.name, sha256=checksum, steps=pointer["steps"])
+    return ledgers
+
+
+def compare(paths):
+    result = stage4c.compare(paths, methods=ARMS, pairs=PAIRS)
+    require(result["matching_first_screen"], "Changed screening pool before treatment")
+    ledgers = shared_training(paths[0].parent, result)
+    arms = result["arms"]
+    choices = {m: exposure(ledgers[m], arms[m], m) for m in MATCHED}
     result["diagnosis"] = diagnose(arms, choices)
     return result
 
