@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import step_budget
+from .darom import TERMINALS
 from .evaluate import summarize
 from .records import LEVELS, digest, scenario
 from .retention import SCREENED, Retention, collisions, screen
@@ -192,12 +194,20 @@ def audit(path):
         case = replay.next_case(cfg["seed"], episode)
         require(case == training[2 * episode]["case"], f"Sampler replay mismatch at step {consumed}")
         if "rehearsal" in case:
-            replay.memory["rehearsal_steps"] += steps
+            replay.charge_rehearsal(case, steps)
             if episode + 1 < len(episodes):
                 replay.finish_rehearsal(case, training[2 * episode + 1]["outcome"])
+            elif "rehearsal_limit" in case:
+                require(steps < case["rehearsal_limit"], "Open rehearsal at budget limit")
+        elif episode + 1 < len(episodes):
+            require(training[2 * episode + 1]["outcome"] in TERMINALS, "Unexpected training endpoint")
         replay.control[level] += steps
         consumed += steps
     if adaptive:
+        if replay.by_step:
+            if pending:
+                replay.refresh(pending[1])
+            require(step_budget.report(replay.memory) == summary["step_budget"], "Step budget mismatch")
         exposure = replay.exposure()
         require(exposure == summary["exposure"] == curve[-1]["exposure"] and
                 exposure["rehearsals"] * 10 <= len(episodes) and schedule.probe_steps * 10 <= cfg["steps"],

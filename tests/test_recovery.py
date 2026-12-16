@@ -168,3 +168,35 @@ class RecoveryTests(unittest.TestCase):
             cfg["seed"] = 59
             with self.assertRaisesRegex(ValueError, "matching Hard"):
                 fork_hard(self.root, self.dest, self.meta)
+
+    def test_rehearsal_step_cap_preserves_reward_timeout_mask_and_restart(self):
+        def build(steps):
+            model, env = agent(self.root)
+            env.schedule = Retention(dict(method="e0", steps=steps, interval=steps//4,
+                                          curriculum_seed=19, retention=protocol("e0", steps, steps//4)))
+            return model, env
+
+        for steps, expected, truncated in ((480, "Arrived", 0), (440, "Rehearsal Budget", 1)):
+            model, env = build(steps)
+            model.learn(4)
+            env.schedule.refresh(dict(cut=steps//2, steps=1, pool=[dict(index=0, previous="Arrived")]))
+            # Every tenth reset after the screen is a rehearsal; the third starts at step 124.
+            model.learn(122, reset_num_timesteps=False)
+            self.assertEqual(env.case["rehearsal_limit"], steps//40 - 8)
+            self.assertEqual(env.schedule.memory["rehearsal_steps"], 10)
+            save(self.root, self.meta, model, env, self.progress)
+            advance = steps//40 - 10
+            model.learn(advance, reset_num_timesteps=False)
+            self.assertEqual(json.loads(env.journal.getvalue().splitlines()[-2])["outcome"], expected)
+            replay = model.replay_buffer
+            self.assertEqual(replay.timeouts[replay.pos-1, 0], truncated)
+            self.assertAlmostEqual(replay.rewards[replay.pos-1, 0], replay.actions[replay.pos-1, 0, 0], places=6)
+            restored, wrapper = build(steps)
+            state, _ = load(self.root, self.dest, self.meta)
+            restore(state, restored, wrapper)
+            restored.learn(advance, reset_num_timesteps=False)
+            self.assertEqual(wrapper.schedule.memory, env.schedule.memory)
+            self.assertEqual(wrapper.schedule.memory["remaining"], 0)
+            self.assertEqual(wrapper.outcomes, env.outcomes)
+            self.assertTrue(all(torch.equal(a, b) for a, b in zip(model.policy.parameters(),
+                                                                   restored.policy.parameters())))

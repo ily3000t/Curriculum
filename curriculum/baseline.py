@@ -14,13 +14,13 @@ import torch
 from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import BaseCallback
 
-from . import recovery
+from . import recovery, step_budget
 from .darom import open_env
 from .evaluate import evaluate_group, summarize
 from .model import GRU, policy_kwargs
 from .online import evaluate_screen
 from .records import LEVELS, digest, experiment, scenario, simulation_args, write_json
-from .retention import MATCHED, SCREENED, Retention, protocol
+from .retention import BRANCHABLE, SCREENED, STEP_METHODS, Retention, protocol
 from .schedule import METHODS, Schedule, normalized_area
 from .train import SAC_PARAMS, TrainingEpisodes
 
@@ -95,7 +95,7 @@ class Progress(BaseCallback):
 def fork_hard(source, directory, manifest):
     """Restore an exact Hard midpoint, changing only the future sampling policy."""
     cfg = manifest["config"]["resolved"]
-    if cfg["method"] not in MATCHED:
+    if cfg["method"] not in BRANCHABLE:
         raise ValueError("Only matched arms may share a Hard prefix")
     hard = dict(cfg, method="hard")
     del hard["retention"]
@@ -135,6 +135,8 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
                  "One rehearsal opportunity per ten starts after each refresh, no forced termination."]
         if cfg["method"] == "d0":
             notes[-1] = "Screening cost control. Only fresh Hard cases are trained."
+        elif cfg["method"] in STEP_METHODS:
+            notes[-1] = "Per-class step caps. Administrative truncation retains the real transition."
     with experiment("baseline-"+cfg["method"], cfg, cases, deviations=notes) as (directory, manifest):
         ledger = directory / "training.jsonl"
         state = None
@@ -274,6 +276,8 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
                           final_policy_sha256=history[-1]["policy_sha256"])
             if adaptive:
                 result["exposure"] = schedule.exposure()
+                if schedule.by_step:
+                    result["step_budget"] = step_budget.report(schedule.memory)
                 manifest["config"]["screening_commands_sha256"] = {
                     name: digest(directory / name) for name in manifest["command"]["screening_argv_ledgers"]}
         manifest["config"]["training_ledger_sha256"] = digest(ledger)
