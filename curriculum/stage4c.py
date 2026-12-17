@@ -75,7 +75,8 @@ def rehearsal(path, summary, curve):
     return [c["sumo"] for c in cases], rounds
 
 
-def compare(paths, *, methods=ARMS, pairs=PAIRS):
+def compare(paths, *, methods=ARMS, pairs=PAIRS, independent=()):
+    """Pair validation across all methods. Only Hard arms share the first half."""
     reference = None
     arms, outcomes, starts, prefixes, first = {}, {}, {}, {}, {}
     for path in paths:
@@ -86,10 +87,14 @@ def compare(paths, *, methods=ARMS, pairs=PAIRS):
         spec = cfg.pop("retention", None)
         require(cfg["steps"] == 4 * cfg["interval"] and cfg["validation_seed"] == 84
                 and not cfg["safety"] and cfg["delay_mode"] == "uniform" and cfg["max_delay"] == 20
-                and summary["steps_per_level"] == {"hard": summary["training_steps"]},
+                and (method in independent or summary["steps_per_level"] == {"hard": summary["training_steps"]}),
                 "Incompatible Hard protocol")
         expected = protocol(method, cfg["steps"], cfg["interval"]) if method in SCREENED else None
         require(spec == expected, "Screening settings differ from protocol")
+        if independent:
+            # Probe settings belong exclusively to the SFL arm in a mixed study.
+            for key in ("probe_horizon", "probe_episodes"):
+                cfg.pop(key)
         identity = dict(shared, settings=cfg)
         if reference is None:
             reference = identity
@@ -127,9 +132,11 @@ def compare(paths, *, methods=ARMS, pairs=PAIRS):
         different = next((i for i, (x, y) in enumerate(choices, 1) if x != y), None)
         changes = {e: paired_change(outcomes[a][-1], outcomes[b][-1], e) for e in ("Arrived", "Collision")}
         differences[f"{a}-{b}"] = dict(delta=delta, paired=changes, first_different_start=different)
+    require(all(p[0] == prefixes["hard"][0] for p in prefixes.values()),
+            "Mismatched initial policies or zero-step validation")
     return dict(seed=reference["settings"]["seed"], arms=arms, contrasts=differences,
-                matching_prefix=all(p == prefixes["hard"] for p in prefixes.values()),
-                matching_first_screen=all(report == first[methods[1]] for report in first.values()))
+                matching_prefix=all(p == prefixes["hard"] for m, p in prefixes.items() if m not in independent),
+                matching_first_screen=all(r == next(iter(first.values())) for r in first.values()))
 
 
 def aggregate(results):
@@ -149,7 +156,8 @@ def aggregate(results):
                 differences={k: average([s["contrasts"][k]["delta"] for s in entries]) for k in pairs})
 
 
-def verify(directory, *, study="stage4c", methods=ARMS, analyze=compare):
+def verify(directory, *, study="stage4c", methods=ARMS, analyze=compare, summarize=aggregate,
+           method_settings=None):
     batch = read(directory / "queue.json")
     cfg = batch["config"]
     require(cfg.get("study") == study and batch["status"] == "completed", f"Expected completed {study} queue")
@@ -162,15 +170,17 @@ def verify(directory, *, study="stage4c", methods=ARMS, analyze=compare):
             path = directory.parent / job["run_id"]
             meta = read(path / "run.json")
             settings = meta["config"]["resolved"]
+            expected_cfg = (method_settings(cfg, job["method"]) if method_settings else
+                            {k: v for k, v in cfg.items() if k not in ("study", "seeds")})
             require(job["status"] == "completed" and meta["git"]["commit_sha"] == batch["sha"]
                     and meta["git"]["upstream_sha"] == batch["upstream_sha"] and not meta["git"]["dirty"]
                     and digest(path / "requirements.txt") == batch["packages"]
                     and settings["method"] == job["method"] and settings["seed"] == seed
-                    and all(settings[k] == v for k, v in cfg.items() if k not in ("study", "seeds")),
+                    and all(settings[k] == v for k, v in expected_cfg.items()),
                     "Training run does not match queue")
             paths.append(path)
         results[str(seed)] = analyze(paths)
-    result = aggregate(results)
+    result = summarize(results)
     require(result == read(directory / "summary.json"), "Queue summary changed")
     return result
 
