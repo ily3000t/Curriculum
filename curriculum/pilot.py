@@ -50,6 +50,11 @@ def options(cfg):
 
 
 def plan(cfg):
+    if cfg.get("study") == "stage4f":
+        from . import stage4f
+        stage4f.validate(cfg)
+        return [dict(seed=s, method=m, status="pending", attempts=[])
+                for s in cfg["seeds"] for m in stage4f.ARMS]
     retention = cfg.get("study") in RETENTION_STUDIES
     keys = {*options(cfg), "device", "seeds"}
     if retention:
@@ -78,12 +83,20 @@ def plan(cfg):
     return [dict(seed=s, method=m, status="pending", attempts=[]) for s in seeds for m in METHODS]
 
 
+def run_settings(cfg, job):
+    if cfg.get("study") == "stage4f":
+        from .stage4f import settings
+        return settings(cfg, job["method"])
+    return {k: cfg[k] for k in (*options(cfg), "device")}
+
+
 def arguments(cfg, job, previous):
     args = [sys.executable, "-m", "curriculum.baseline"]
     if previous:
         return args + ["--resume", str(previous)]
-    for key in (*options(cfg), "device", "seed", "method"):
-        args.extend(["--" + key.replace("_", "-"), str(job[key] if key in job else cfg[key])])
+    settings = dict(run_settings(cfg, job), seed=job["seed"], method=job["method"])
+    for key, value in settings.items():
+        args.extend(["--" + key.replace("_", "-"), str(value)])
     return args
 
 
@@ -92,6 +105,10 @@ def matched_arguments(cfg, job, previous, hard):
     args = arguments(cfg, job, previous)
     if job["seed"] != hard["seed"] or hard["method"] != "hard":
         raise ValueError("Wrong Hard control")
+    if cfg.get("study") == "stage4f":
+        from .stage4f import INDEPENDENT
+        if job["method"] in INDEPENDENT:
+            return args
     cut = 2 * cfg["interval"]
     if job["method"] == "hard":
         through = read(previous / "resume.json")["steps"] if previous else 0
@@ -117,7 +134,7 @@ def previous_run(job, cfg):
         settings = entry["config"]["resolved"]
         if (path.parent != RUNS or entry["purpose"] != "baseline-" + job["method"]
                 or settings["seed"] != job["seed"]
-                or any(settings[k] != cfg[k] for k in (*options(cfg), "device"))):
+                or any(settings[k] != v for k, v in run_settings(cfg, job).items())):
             raise ValueError("Unexpected previous run")
         if entry["status"] == "completed" or (path / "resume.json").is_file():
             return path
@@ -147,7 +164,7 @@ def execute(directory, batch):
                     return
                 if checkout(ROOT) != batch["sha"] or checkout(DAROM) != REVISION:
                     raise RuntimeError("Checkout changed during batch")
-                if cfg.get("study") in MATCHED_STUDIES:
+                if cfg.get("study") in (*MATCHED_STUDIES, "stage4f"):
                     command = matched_arguments(cfg, job, source, jobs[0])
                 else:
                     command = arguments(cfg, job, source)
@@ -192,7 +209,11 @@ def execute(directory, batch):
             job.update(status="completed", run_id=path.name, validation_auc=summary["validation_auc"])
             paths.append(path)
             publish()
-        if cfg.get("study") in RETENTION_STUDIES:
+        if cfg.get("study") == "stage4f":
+            from . import stage4f
+            results[str(seed)] = stage4f.compare(paths, cfg=cfg)
+            write_json(directory / "summary.json", stage4f.aggregate(results))
+        elif cfg.get("study") in RETENTION_STUDIES:
             from .stage4c import aggregate
             if cfg["study"] == "stage4e5":
                 from .stage4e5 import compare as compare_retention

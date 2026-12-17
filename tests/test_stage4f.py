@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from curriculum import stage4f
+from curriculum import pilot, stage4f
 from curriculum.records import ROOT, scenario
 from curriculum.audit import read
 
@@ -29,6 +29,26 @@ class CommonSeedsTests(unittest.TestCase):
         for k in streams:
             with self.assertRaises(ValueError):
                 stage4f.check_seeds(dict(meta, seeds=dict(streams, **{k: 123})), 67)
+
+    def test_shared_prefix_and_probe_flags_are_method_specific(self):
+        for cfg in (self.cfg, read(ROOT / "configs/stage4f-smoke.json")):
+            jobs = pilot.plan(cfg)
+            self.assertEqual([(j["seed"], j["method"]) for j in jobs],
+                             [(s, m) for s in cfg["seeds"] for m in stage4f.ARMS])
+            for job in jobs:
+                method = job["method"]
+                if method == "hard":
+                    hard = dict(job, prefix="shared")
+                args = pilot.matched_arguments(cfg, job, None, hard)
+                self.assertEqual("--pause-after" in args, method == "hard")
+                self.assertEqual("--fork-hard" in args, method in stage4f.SCREENED)
+                self.assertEqual("--probe-horizon" in args, method == "sfl")
+                self.assertEqual("--probe-episodes" in args, method == "sfl")
+                if method != "hard":
+                    resumed = pilot.matched_arguments(cfg, job, ROOT / "prior", hard)
+                    self.assertEqual(resumed[3:], ["--resume", str(ROOT / "prior")])
+            with self.assertRaises(ValueError):
+                pilot.matched_arguments(cfg, jobs[1], None, dict(hard, seed=0))
 
     def test_variable_duration_uses_the_same_delay_prefix(self):
         case = scenario("validation", 84, "hard", 0)
