@@ -252,6 +252,22 @@ $pilot = Read-Host '输入本次 4E.5 队列目录'
 
 `summary.json` 中每个种子的 `screening` 列出原始费用、额外费用和逐条复核证据，`matching_step_use` 检查 E0–E3 的分类实付步数。`contrasts` 中的 `regressions.changed_positions` 从 1 开始，只比较双方都执行的退步重练，`extra_starts` 另列尾部次数差。选择相同时不能判断更改优先级的收益。
 
+## 阶段 4F　同种子横向比较
+
+[实验设计](docs/stage-4f.md)固定六个训练种子、每组 20 万步和相同 51 条 Hard 验证场景。比较 B0–B3、D0–D2、E0。[结果与配对区间](summaries/stage-4f.md)显示，D2 在八组中平均末次到达率最高，Hard 的平均 AUC 最高。对 SFL 的 AUC 增量达到预设条件，碰撞率上界未满足要求。
+
+可先运行 CPU 短队列。GPU 完整队列须在项目和外部代码均干净时单独启动。用各自的队列目录复算。
+
+```powershell
+.\.venv\Scripts\python.exe -m curriculum.pilot --config configs/stage4f-smoke.json
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.pilot --config configs/stage4f.json
+$pilot = Read-Host '输入 4F 队列目录'
+.\.venv\Scripts\python.exe -m curriculum.report $pilot
+.\.venv\Scripts\python.exe -m curriculum.stage4f $pilot
+```
+
+`summary.json` 中 `seeds` 保存各组曲线与配对差值，`means` 和 `differences` 按训练种子等权平均，`paired` 给出按训练种子重采样的区间、单侧上界和正负差次数。每组只在相应种子下比较，不合并历史结果。
+
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
