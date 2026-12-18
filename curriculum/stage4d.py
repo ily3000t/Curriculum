@@ -91,7 +91,7 @@ def training_trace(ledger, through):
     return result
 
 
-def shared_training(root, result):
+def shared_training(root, result, *, independent=()):
     """Check the shared Hard state independently of the subsequent screening policy."""
     require(result["matching_prefix"], "Changed policies or validation before treatment")
     arms = result["arms"]
@@ -99,6 +99,8 @@ def shared_training(root, result):
     prefix = None
     sources = set()
     for method, arm in arms.items():
+        if method in independent:
+            continue
         ledger = lines(root / arm["run_id"] / "training.jsonl")
         ledgers[method] = ledger
         cut = (arm["training_steps"] + arm["probe_steps"]) // 2
