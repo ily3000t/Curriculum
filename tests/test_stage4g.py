@@ -7,6 +7,23 @@ from curriculum.records import ROOT
 
 
 class ReplicationTests(unittest.TestCase):
+    def test_cuda_changes_only_device_and_keeps_the_shared_hard_prefix(self):
+        cpu = read(ROOT / "configs/stage4g.json")
+        cfg = read(ROOT / "configs/stage4g-cuda.json")
+        self.assertEqual(cpu["device"], "cpu")
+        self.assertEqual(cfg, dict(cpu, device="cuda"))
+        self.assertEqual(pilot.plan(cfg), pilot.plan(cpu))
+        for job in pilot.plan(cfg):
+            hard = dict(seed=job["seed"], method="hard", prefix="new-gpu-prefix")
+            args = pilot.matched_arguments(cfg, job, None, hard)
+            self.assertEqual(args[args.index("--device") + 1], "cuda")
+            self.assertNotIn("--resume", args)
+            self.assertIn("--diagnostic-grid", args)
+            if job["method"] == "hard":
+                self.assertEqual(args[args.index("--pause-after") + 1], "100000")
+            else:
+                self.assertEqual(Path(args[args.index("--fork-hard") + 1]).name, hard["prefix"])
+
     def test_new_seeds_and_unchanged_methods(self):
         cfg = read(ROOT / "configs/stage4g.json")
         jobs = pilot.plan(cfg)

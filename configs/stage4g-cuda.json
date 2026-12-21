@@ -1,0 +1,9 @@
+{
+  "study": "stage4g",
+  "seeds": [89, 113, 137, 163, 191, 223, 251, 277],
+  "steps": 200000,
+  "interval": 50000,
+  "validation_episodes": 51,
+  "save_every": 10000,
+  "device": "cuda"
+}
