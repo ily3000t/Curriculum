@@ -234,15 +234,6 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
                     model.learn(remaining, reset_num_timesteps=False, callback=monitor)
                     durations["learning"] += time.perf_counter()-start
                     monitor.publish()
-                    n = model.num_timesteps
-                    if (cfg.get("diagnostic_grid") and cfg["steps"] // 2 < n < cfg["steps"]
-                            and n % cfg["save_every"] == 0):
-                        # Only observe an existing learn boundary. No new rollouts or schedule cuts.
-                        grid_path = directory / f"train-{n}.zip"
-                        model.save(grid_path)
-                        progress.setdefault("train_grid", []).append(dict(
-                            run_id=directory.name, training_steps=n, updates=model._n_updates,
-                            budget=schedule.spent, sha256=digest(grid_path), policy=parameter_hash(model)))
                     if schedule.spent < t and snapshot():
                         return
                 if schedule.spent != t or sum(schedule.control.values()) != model.num_timesteps:
@@ -285,8 +276,6 @@ def run(cfg, *, resume=None, pause_after=None, pause_file=None, fork=None):
                           updates=model._n_updates, validation_curve=curve, validation_auc=normalized_area(curve),
                           final_validation=history[-1]["validation"], seconds=durations,
                           final_policy_sha256=history[-1]["policy_sha256"])
-            if cfg.get("diagnostic_grid"):
-                result["train_grid"] = progress.get("train_grid", [])
             if adaptive:
                 result["exposure"] = schedule.exposure()
                 if schedule.by_step:
@@ -313,8 +302,6 @@ def main():
     parser.add_argument("--probe-episodes", type=int)
     parser.add_argument("--probe-horizon", type=int)
     parser.add_argument("--save-every", type=int, help="training steps per snapshot, default 10000")
-    parser.add_argument("--diagnostic-grid", action="store_true", default=None,
-                        help="also save post-midpoint policies at existing snapshot intervals")
     parser.add_argument("--device", choices=["cpu", "cuda"])
     options = vars(parser.parse_args())
     resume = options.pop("resume")
