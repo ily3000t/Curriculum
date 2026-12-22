@@ -25,6 +25,20 @@ $pilot = Read-Host '输入本次 GPU 队列目录'
 .\.venv\gpu-pilot\Scripts\python.exe -m curriculum.stage4g $pilot
 ```
 
+### 复核独立复验
+
+[4G.1 结果与逐种子分析](../summaries/stage-4g1.md)使用的训练提交为 `0fe72baaec5fcd32ad2b100ecad856fb1b87c9a5`，分析提交为 `28ee1d867384d44701c7be102bb55f61568a901a`，上游 DAROM 为 `eabd572fc0aece579e5b553bdc7af27a8b81d03a`。训练使用 PyTorch 2.5.1、CUDA 12.4、SUMO 1.22.0、Python 3.10.16 和 RTX 4070 Laptop。CPU 离线分析只检查现有记录与权重，不启动仿真或训练。
+
+在保留原始队列、同级运行目录及 DAROM 环境的干净工作区中，运行以下命令可复核现有输出。
+
+```powershell
+$pilot = 'runs/20261221T083821.569892Z-pilot'
+$analysis = 'runs/20261222T080816.043669Z-stage4g-replication-analysis'
+.\.venv\Scripts\python.exe -m curriculum.stage4g_offline $pilot --replication --verify $analysis
+```
+
+省略 `--verify $analysis` 会新建带有环境、版本、输入摘要及命令的离线分析目录。`--replication` 只接受本次完整 GPU 队列，默认模式仍只接受 [4F 历史队列](stage-4g-offline.md)。两批分别抽样和判定。`summary.json` 中 `decision` 给出两个判据与联合判定，`seeds` 保存实际重练、权重匹配和逐种子结果，`pooled` 保存场景转换计数，`paired` 和 `sensitivity` 保存不确定性分析。
+
 ## 4G.2　中期变化分解
 
 在两批种子中分别分解 15 万和 20 万预算步的到达数差。D0 减 Hard 表示筛选占用更新的影响，D1 减 D0 表示等次重练的变化，D2 减 D1 表示调整配额的变化。报告 10→15 万和 15→20 万新增到达与丢失到达、各自相对贡献、同一种子从落后到领先的次数以及重练完成时间。检查反超是否跨种子出现，区分相对落后和自身绝对下降。
