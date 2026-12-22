@@ -268,12 +268,6 @@ $pilot = Read-Host '输入 4F 队列目录'
 
 `summary.json` 中 `seeds` 保存各组曲线与配对差值，`means` 和 `differences` 按训练种子等权平均，`paired` 给出按训练种子重采样的区间、单侧上界和正负差次数。每组只在相应种子下比较，不合并历史结果。
 
-## 阶段 4G　固定退步配额的独立复验
-
-[4F 离线复算](docs/stage-4g-offline.md)覆盖全部 48 组运行。[逐种子报告](summaries/stage-4g-offline.md)分解了 D2 相对 D1 的末次优势、相对 Hard 的中期差距、紧急停车与碰撞转换，以及实际重练步数。
-
-[4G.1 独立复验](docs/stage-4g.md)已完成 8 个新种子 × 4 种方法的 32 组 GPU 运行。[复验结果](summaries/stage-4g1.md)显示，D2 对 D1 的 AUC 差为 +0.000306，95% 区间覆盖零，未达到稳定复现标准。D2 末次比 D1 少碰撞 8 次、多紧停 7 次，多到达 1 次。Hard 在八个种子上的 AUC 均高于 D2。
-
 ## 先看哪些文件
 
 | 想了解的内容 | 文档 |
