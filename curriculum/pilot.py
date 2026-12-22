@@ -17,7 +17,7 @@ from .schedule import METHODS
 
 RUNS = ROOT / "runs"
 OPTIONS = ("steps", "interval", "validation_episodes", "probe_episodes", "probe_horizon", "save_every")
-MATCHED_STUDIES = ("stage4d", "stage4e5")
+MATCHED_STUDIES = ("stage4d", "stage4e5", "stage4g")
 RETENTION_STUDIES = ("stage4c", *MATCHED_STUDIES)
 
 
@@ -67,7 +67,10 @@ def plan(cfg):
             or any(type(s) is not int or not 0 <= s <= 999 for s in seeds)):
         raise ValueError("Expected unique training seeds in [0, 999]")
     if retention:
-        if cfg["study"] == "stage4e5":
+        if cfg["study"] == "stage4g":
+            from .stage4g import ARMS, validate
+            validate(cfg)
+        elif cfg["study"] == "stage4e5":
             from .stage4e5 import ARMS
         elif cfg["study"] == "stage4d":
             from .stage4d import ARMS
@@ -97,6 +100,8 @@ def arguments(cfg, job, previous):
     settings = dict(run_settings(cfg, job), seed=job["seed"], method=job["method"])
     for key, value in settings.items():
         args.extend(["--" + key.replace("_", "-"), str(value)])
+    if cfg.get("study") == "stage4g":
+        args.append("--diagnostic-grid")
     return args
 
 
@@ -215,7 +220,9 @@ def execute(directory, batch):
             write_json(directory / "summary.json", stage4f.aggregate(results))
         elif cfg.get("study") in RETENTION_STUDIES:
             from .stage4c import aggregate
-            if cfg["study"] == "stage4e5":
+            if cfg["study"] == "stage4g":
+                from .stage4g import aggregate, compare as compare_retention
+            elif cfg["study"] == "stage4e5":
                 from .stage4e5 import compare as compare_retention
             elif cfg["study"] == "stage4d":
                 from .stage4d import compare as compare_retention
