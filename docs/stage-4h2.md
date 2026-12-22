@@ -15,3 +15,16 @@
 同步报告各组起点到达率、末次到达率、新增及丢失到达、起点失败后的到达比例、三次均失败数、15 万步已学会且末次保持的次数，避免将初始失败多带来的改善空间误读为更容易学会。
 
 仅当排序复核通过、高减低净改善区间下界大于 0 且多数种子为正时，才将简单的高风险优先列为后续对照实验候选。条件不足时停止推进该排序直接用于采样，保留分层诊断。该规则只用于筛选候选，普通 Hard 训练的能力变化无法估计额外训练某类场景的因果收益。
+
+## 复算
+
+在原 4G.1 队列、[4H.1](stage-4h1.md) 的本地冻结文件和 DAROM 环境齐备时，执行以下命令复核[结果](../summaries/stage-4h2.md)。重新仿真时将 `--verify $transfer` 换成 `--workers 12`，使用新生成的目录进行复核。命令所用环境含 PyTorch 2.5.1，策略推理在 CPU 上执行。
+
+```powershell
+$g = 'runs/20261221T083821.569892Z-pilot'
+$ranking = 'runs/20261222T125926.323583Z-stage4h1-initial-risk'
+$transfer = 'runs/20261222T130552.160478Z-stage4h2-transfer'
+.\.venv\gpu-pilot\Scripts\python.exe -m curriculum.stage4h2 $g $ranking --verify $transfer
+```
+
+冻结文件在本地 `$ranking` 目录下。分析绑定当次拟合的分数及训练输入，两个文件的 SHA-256 分别为 `summary.json` 的 `226ffca49b907a72f78ea83b5f1809b66777dea56ac037699868622c3246576d` 和 `features.json` 的 `10dd1342048d6794534a571c7453e1cb644319c5a49eab9e38c2cc5e9626a316`。只有代码与汇总时无法直接复算，跨平台重建也可能存在浮点或文件换行差异。

@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**场景难度与学习进步**　[4H.1](summaries/stage-4h1.md) 用历史训练首帧拟合风险排序。[4H.2](summaries/stage-4h2.md) 在第二批新车流上复核得到末次失败排序 ROC AUC 0.667。高风险组相对低风险组的净进步差区间跨零。保留风险分层用于诊断，暂停按高风险优先采样。
+
 **新车流诊断**　[4G.3](summaries/stage-4g3.md)在 100 条新车流上复核 124 个预算检查点。独立八种子中，D2 比 D1 末次多到达 8 次，比 Hard 少 23 次。固定配额优势仍不稳定。相同车流与延迟组合的失败在不同策略中重复出现。
 
 **分支约定**　[`main`](https://github.com/ily3000t/Curriculum/tree/main) 固定在 [4F 统一横向比较](summaries/stage-4f.md)的文件版本。[`research-development`](https://github.com/ily3000t/Curriculum/tree/research-development) 保留 [4G 离线分析](summaries/stage-4g-offline.md)和 [4G.1 独立复验](summaries/stage-4g1.md)。后续每个阶段从 `research-development` 建立独立分支，验收后合并回 `research-development`，暂不更新 `main`。详见[开发约定](AGENTS.md)。
