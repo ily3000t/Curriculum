@@ -2,7 +2,7 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**配对与试跑**　按 [4H.3 对照设计](docs/stage-4h3.md)，[4H.4A](summaries/stage-4h4a.md) 在 2,048 条训练车流中配出 1,020 对。[4H.4B](summaries/stage-4h4b.md) 完成单种子三组各 8,000 步的预算与恢复验证。第二轮只覆盖 3 对场景，尚未比较泛化能力。4H.4C 未启动。
+**配对与试跑**　按 [4H.3 对照设计](docs/stage-4h3.md)，[4H.4A](summaries/stage-4h4a.md) 在 2,048 条训练车流中配出 1,020 对。[4H.4B](summaries/stage-4h4b.md) 第二轮只覆盖 3 对场景。[4H.4C 协议](docs/stage-4h4c.md) 按自然占比分层分配第二轮控制步，短程验收后比较 Hard、Replay 与 Matched Fresh。
 
 **场景难度与学习进步**　[4H.1](summaries/stage-4h1.md) 用历史训练首帧拟合风险排序。[4H.2](summaries/stage-4h2.md) 在第二批新车流上复核得到末次失败排序 ROC AUC 0.667。高风险组相对低风险组的净进步差区间跨零。保留风险分层用于诊断，暂停按高风险优先采样。
 
