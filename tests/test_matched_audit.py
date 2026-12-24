@@ -3,7 +3,7 @@ import unittest
 
 import torch
 
-from curriculum.matched_audit import trace
+from curriculum.matched_audit import check_shared_transitions, trace
 from curriculum.matched_traffic import ExposureSchedule
 from curriculum.records import scenario
 from curriculum.step_budget import LIMIT
@@ -41,6 +41,17 @@ class MatchedAuditTests(unittest.TestCase):
         self.end["buffer"]["timeouts"][8] = 0
         with self.assertRaisesRegex(ValueError, "bootstrap"):
             trace(self.cfg, "fresh", self.rows, self.end)
+
+    def test_changes_must_begin_on_the_first_changed_reset(self):
+        before = dict(observations=torch.zeros(6, 1), rewards=torch.ones(6, 1))
+        after = copy.deepcopy(before)
+        with self.assertRaisesRegex(ValueError, "different first"):
+            check_shared_transitions(before, after, 4)
+        after["observations"][4] = 1
+        check_shared_transitions(before, after, 4)
+        after["rewards"][3] = 0
+        with self.assertRaisesRegex(ValueError, "Premature change in rewards"):
+            check_shared_transitions(before, after, 4)
 
     def test_wrong_case_or_unpaid_control_is_rejected(self):
         rows = copy.deepcopy(self.rows)

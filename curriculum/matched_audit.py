@@ -83,6 +83,17 @@ def trace(cfg, arm, rows, end):
                 second_bands=[p["band"] for p in used], max_gap=max((p["gap"] for p in used), default=0.))
 
 
+def check_shared_transitions(reference, other, steps):
+    """The first changed traffic must be the first changed SAC transition."""
+    require(reference.keys() == other.keys() and 0 < steps < len(reference["observations"]),
+            "Invalid shared prefix length or fields")
+    for field in reference:
+        require(torch.equal(reference[field][:steps], other[field][:steps]),
+                f"Premature change in {field}")
+    require(not torch.equal(reference["observations"][steps], other["observations"][steps]),
+            "Expected a different first observation at the traffic switch")
+
+
 def audit(directory, cfg, jobs):
     require(set(jobs) == {j[0] for j in cfg["jobs"]} and len({j["initial"] for j in jobs.values()}) == 1,
             "Different initializations or missing run")
@@ -108,13 +119,24 @@ def audit(directory, cfg, jobs):
         rows = lines(folder / "training.jsonl")
         ledgers[name] = [{k: v for k, v in r.items() if k != "argv"} for r in rows]
         reports[name] = trace(cfg, arm, rows, end)
+        if arm == "fresh":
+            check_shared_transitions(reference["buffer"], end["buffer"],
+                                     reports["continuous"]["first_second"])
+        if arm == "hard":
+            cut = next(i for i, row in enumerate(ledgers["continuous"])
+                       if row.get("case", {}).get("role") == "first")
+            prefix_steps = sum(r["steps"] for r in ledgers["continuous"][1:cut:2])
+            require(prefix_steps >= cfg["prefix"], "Exposure preceded the common checkpoint")
+            check_shared_transitions(reference["buffer"], end["buffer"], prefix_steps)
         if name in ("replay", "restart"):
             compare_state(reference, end)
             require(ledgers[name] == ledgers["continuous"], "Recovery changed the trajectory")
     early = reports["replay"]["first_second"]
     require(early == reports["fresh"]["first_second"] and early is not None, "Different first exposure costs")
+
     def prefix(rows):
         return rows[:next(i for i, r in enumerate(rows) if r.get("case", {}).get("role") == "second")]
+
     require(prefix(ledgers["fresh"]) == prefix(ledgers["replay"]), "Changed first pass")
     return dict(arms=reports, restored_states=4, exact_continuations=["replay", "restart"],
                 common_steps_before_second=early, fork_episode_actions=len(fork["actions"]),
