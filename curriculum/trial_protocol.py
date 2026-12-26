@@ -35,15 +35,20 @@ def check_split(cases):
 
 def configuration(ranking, seed):
     require(seed in (PILOT, *SEEDS), "Unregistered training seed")
-    pilot = seed == PILOT
+    return dict(training_settings(ranking, seed, pilot=seed == PILOT),
+                formal_seeds=list(SEEDS), pilot_seed=PILOT, evaluation=EVALUATION,
+                protocol_sha256=digest(ROOT / "docs" / "stage-4h4c.md"))
+
+
+def training_settings(ranking, seed, *, pilot=False):
+    """One definition for the matched training design, independent of the evaluation cohort."""
     steps = 10000 if pilot else 200000
     matching = dict(stage4h4a.configuration(ranking, 1), seeds=[seed])
-    return dict(seed=seed, pilot=pilot, arms=list(ARMS), formal_seeds=list(SEEDS), pilot_seed=PILOT,
+    return dict(seed=seed, pilot=pilot, arms=list(ARMS),
                 curriculum_seed=10000+seed, steps=steps, prefix=steps//2,
                 first_cases=18 if pilot else 192, second_steps=steps*75//1000,
                 min_common=1 if pilot else 8, reset_steps=101, matching=matching,
                 allocation="candidate-count largest remainder; low/middle/high round robin",
                 grid=list(range(0, steps+1, steps//4)), save_every=2500 if pilot else 10000,
                 device="cuda", backend="libsumo", safety=False, delay_mode="uniform", max_delay=20,
-                gru=GRU, sac=SAC_PARAMS, evaluation=EVALUATION, protocol_sha256=digest(
-                    ROOT / "docs" / "stage-4h4c.md"))
+                gru=GRU, sac=SAC_PARAMS)
