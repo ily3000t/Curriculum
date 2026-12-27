@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
+import os
 from unittest.mock import patch
 
 import gymnasium as gym
@@ -21,7 +22,7 @@ class Stub(gym.Env):
 
 
 class TrainingTest(unittest.TestCase):
-    @patch.dict("os.environ", SUMO_HOME="SUMO")
+    @patch("os.environ", dict(os.environ, SUMO_HOME="SUMO"))
     def test_training_assigns_new_cases_after_autoreset(self):
         journal = io.StringIO()
         env = TrainingEpisodes(Stub(), Path("runs"), 42, journal)

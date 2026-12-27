@@ -4,6 +4,7 @@ import random
 import tempfile
 import unittest
 from pathlib import Path
+import os
 from unittest.mock import patch
 
 import gymnasium as gym
@@ -40,7 +41,7 @@ def agent(directory):
     return model, env
 
 
-@patch.dict("os.environ", SUMO_HOME="SUMO")
+@patch("os.environ", dict(os.environ, SUMO_HOME="SUMO"))
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

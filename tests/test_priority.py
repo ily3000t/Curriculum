@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+import os
 from unittest.mock import patch
 
 from curriculum import step_budget
@@ -19,7 +20,7 @@ def result(outcome, steps=10):
 
 
 class PriorityTests(unittest.TestCase):
-    @patch.dict("os.environ", SUMO_HOME="SUMO")
+    @patch("os.environ", dict(os.environ, SUMO_HOME="SUMO"))
     def test_identical_evidence_only_on_original_regressions(self):
         def evaluate(case):
             calls.append(case)
