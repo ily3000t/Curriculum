@@ -18,11 +18,11 @@ from .stratified_traffic import MeteredEpisodes, StratifiedSchedule
 from .verify_resume import compare_state
 
 
-def train_arm(directory, cfg, arm, fork, pause):
+def train_arm(directory, cfg, arm, fork, pause, schedule_type=StratifiedSchedule):
     folder = directory / arm
     folder.mkdir()
     initialize_rng(cfg["seed"])
-    schedule = StratifiedSchedule(arm, cfg)
+    schedule = schedule_type(arm, cfg)
     ledger = folder / "training.jsonl"
     require((arm == "hard") == (fork is None), "Wrong fork source")
     if fork:
