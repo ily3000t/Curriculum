@@ -37,18 +37,27 @@ def sources(ranking, queue):
     gate = queue.parent / entry["runs"][str(PILOT)]
     require(entry["gate"]["run"] == gate.name and digest(gate / "run.json") == entry["gate"]["sha256"]
             and digest(gate / "summary.json") == entry["gate"]["summary_sha256"], "Changed pilot")
-    groups, jobs, hashes, training = {"unseen": panel()}, {}, {}, {}
+    reports = {}
     for seed in SEEDS:
         folder = queue.parent / entry["runs"][str(seed)]
-        report = stage4h4c.verify(ranking, folder, seed, entry["commit_sha"])
+        reports[seed] = stage4h4c.verify(ranking, folder, seed, entry["commit_sha"])
+        require(read(folder / "run.json")["pilot_evidence"] == entry["gate"], "Changed pilot evidence")
+    return paired_sources(queue, entry, reports, EVALUATION, panel(), "stage4h4d")
+
+
+def paired_sources(queue, entry, reports, evaluation, unseen, phase):
+    """Bind each verified seed to the same held-out panel and its own common originals."""
+    groups, jobs, hashes, training = {"unseen": unseen}, {}, {}, {}
+    for seed, report in reports.items():
+        folder = queue.parent / entry["runs"][str(seed)]
         meta = read(folder / "run.json")
         cfg = meta["config"]["resolved"]
-        require(meta["pilot_evidence"] == entry["gate"] and meta["queue"] == queue.name
-                and cfg["evaluation"] == EVALUATION and tuple(cfg["grid"]) == GRID, "Changed trial design")
+        require(meta["queue"] == queue.name and cfg["evaluation"] == evaluation
+                and tuple(cfg["grid"]) == GRID, "Changed trial design")
         indices = common_ids(report)
         pairs = [cfg["pairs"][i] for i in indices]
         seen = f"seen-{seed}"
-        groups[seen] = [dict(p["a"], phase="stage4h4d") for p in pairs]
+        groups[seen] = [dict(p["a"], phase=phase) for p in pairs]
         hashes.update({str(p["a"]["sumo"]): p["first_hash"] for p in pairs})
         training[str(seed)] = dict(run=folder.name, sha256=digest(folder / "run.json"), common=indices,
                                    scenarios=meta["config"]["scenario_file_hashes"])
@@ -66,7 +75,7 @@ def sources(ranking, queue):
                         group=group, seed=seed, arm=arm, step=t, sha256=item["sha256"], policy=item["policy"])
     cases = [case for batch in groups.values() for case in batch]
     require(len({c["sumo"] for c in cases}) == len(cases), "Overlapping panel and training traffic")
-    return dict(seed=EVALUATION["seed"], device="cpu", evaluation=EVALUATION, backend="libsumo",
+    return dict(seed=evaluation["seed"], device="cpu", evaluation=evaluation, backend="libsumo",
                 safety=False, delay_mode="uniform", groups=groups, training=training, initial=hashes,
                 jobs=jobs, queue=queue.name, queue_sha256=digest(queue / "queue.json"))
 
@@ -96,30 +105,38 @@ def checked_rows(directory, meta):
 
 
 def verify(ranking, queue, directory):
+    return verify_evaluation(directory, PURPOSE, sources(ranking, queue))
+
+
+def verify_evaluation(directory, purpose, inputs):
     meta = read(directory / "run.json")
     cfg = meta["config"]["resolved"]
-    require(meta["purpose"] == PURPOSE and meta["status"] == "completed" and not meta["git"]["dirty"]
+    require(meta["purpose"] == purpose and meta["status"] == "completed" and not meta["git"]["dirty"]
             and meta["git"]["upstream_sha"] == REVISION and meta["environment"]["device"] == "cpu"
-            and cfg == dict(sources(ranking, queue), workers=cfg["workers"]), "Changed evaluation design")
+            and cfg == dict(inputs, workers=cfg["workers"]), "Changed evaluation design")
     rows = checked_rows(directory, meta)
     require(read(directory / "summary.json") == stage4g3.totals(rows), "Changed evaluation totals")
     return rows
 
 
 def run(ranking, queue, workers):
+    evaluate(queue, sources(ranking, queue), PURPOSE, workers)
+
+
+def evaluate(queue, design, purpose, workers):
     require(1 <= workers <= 16, "Expected 1 to 16 workers")
-    cfg = dict(sources(ranking, queue), workers=workers)
+    cfg = dict(design, workers=workers)
     groups = cfg["groups"]
     inputs = [case for batch in groups.values() for case in batch]
     settings = {k: cfg[k] for k in ("backend", "safety", "delay_mode")}
-    with experiment(PURPOSE, cfg, inputs, deviations=[
+    with experiment(purpose, cfg, inputs, deviations=[
             "Development panel only. No training, selection or final test.",
             "Shared weights through 100k evaluated once per seed and panel.",
-            "Common training A episodes kept separate from diagnostic 472."
+            f"Common training A episodes kept separate from diagnostic {cfg['seed']}."
     ]) as (directory, meta):
         require(all(s["scenarios"] == meta["config"]["scenario_file_hashes"] for s in cfg["training"].values()),
                 "Changed SUMO inputs")
-        meta["seeds"].update(training=list(SEEDS), diagnostic=cfg["seed"])
+        meta["seeds"].update(training=list(map(int, cfg["training"])), diagnostic=cfg["seed"])
         meta["command"]["simulation_argv"] = [simulation_args(c, directory / name)
             for name, job in cfg["jobs"].items() for c in groups[job["group"]]]
         ledgers = meta["config"]["ledgers"] = {}
