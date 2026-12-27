@@ -51,16 +51,17 @@ def contrast(before, after):
             Fraction(b["Collision"][-1]-a["Collision"][-1], n))
 
 
-def analyze(rows):
+def describe(rows, seeds, contrasts):
+    """Summarize a complete paired grid without applying cohort-specific thresholds."""
     result = dict(grid=list(GRID), events=list(q.EVENTS))
     for kind in ("unseen", "seen"):
         by_seed = {}
-        for seed in SEEDS:
+        for seed in seeds:
             group = kind if kind == "unseen" else f"seen-{seed}"
             batches = {a: [rows[job_key(seed, group, a, t)] for t in GRID] for a in ARMS}
             arms = {a: curve(batch) for a, batch in batches.items()}
             comparisons = {}
-            for key in CONTRASTS:
+            for key in contrasts:
                 after, before = key.split("-")
                 delta, collision = contrast(arms[before], arms[after])
                 comparisons[key] = dict(delta=float(delta), collision_delta=float(collision),
@@ -74,6 +75,11 @@ def analyze(rows):
             aggregate[arm] = dict(rates=rates, auc=mean(r["auc"] for r in records),
                                   late_auc=mean(r["late_auc"] for r in records))
         result[kind] = dict(seeds=by_seed, average=aggregate)
+    return result
+
+
+def analyze(rows):
+    result = describe(rows, SEEDS, CONTRASTS)
     result["decisions"] = {}
     for key in CONTRASTS:
         after, before = key.split("-")
