@@ -1,0 +1,14 @@
+{
+  "sources": [
+    "20261222T125926.323583Z-stage4h1-initial-risk",
+    "20261226T053524.330248Z-stage4h5a-protocol",
+    "20261226T054154.786938Z-stage4h5b-queue",
+    "20261227T011458.549699Z-stage4h5c-transfer",
+    "20261227T012753.680721Z-stage4h5c-analysis",
+    "20261227T045722.734428Z-stage4h6b-natural-pilot",
+    "20261227T071928.267083Z-stage4h6c-natural-queue",
+    "20261227T120105.483465Z-stage4h6d-transfer",
+    "20261227T120243.402509Z-stage4h6d-analysis"
+  ],
+  "manifest_set_sha256": "6754eba865e6a972c3b894e58cbb9346d82fec4b65f4b822aad1f1685689e06d"
+}
