@@ -10,6 +10,19 @@ def rows(outcomes):
 
 
 class DecisionTests(unittest.TestCase):
+    def test_component_sensitivity_is_paired_and_does_not_pool_scenarios(self):
+        seeds = {str(seed): dict(n=100, contrasts={
+            key: dict(retained=8 if i else -56, rescued=4) for key in d.replication.CONTRASTS})
+            for i, seed in enumerate(d.SEEDS)}
+        result = d.sensitivity(dict(seeds=seeds))["fresh-replay"]
+        self.assertEqual(result["retained"]["interval"]["mean"], 0)
+        self.assertEqual(result["retained"]["signs"]["wins"], 7)
+        self.assertEqual(result["retained"]["leave_one_out"]["392"], .01)
+        self.assertEqual(result["rescued"]["interval"]["ci95"], [.005, .005])
+        seeds["392"]["n"] = 99
+        with self.assertRaisesRegex(ValueError, "complete fixed panel"):
+            d.sensitivity(dict(seeds=seeds))
+
     def test_shared_origin_survives_a_later_reversal(self):
         base = rows([0, 1, 2, 3])
         arms = {a: [d.anchored(base, rows(y)) for y in t] for a, t in {

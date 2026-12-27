@@ -72,6 +72,24 @@ def diagnose(rows, registered, group):
                 contrasts={k: aggregate(seeds, k) for k in replication.CONTRASTS})
 
 
+def sensitivity(unseen):
+    """Descriptive checks on the two contributions, never new pass/fail criteria."""
+    n = EVALUATION["count"]
+    seeds = unseen["seeds"]
+    require(list(seeds) == list(map(str, SEEDS)) and all(s["n"] == n for s in seeds.values()),
+            "Expected the complete fixed panel")
+    draws = replication.draws()
+    result = {}
+    for key in replication.CONTRASTS:
+        result[key] = {}
+        for component in ("retained", "rescued"):
+            values = [s["contrasts"][key][component] for s in seeds.values()]
+            loo = {str(s): (sum(values)-v)/(8*n*(len(SEEDS)-1)) for s, v in zip(SEEDS, values)}
+            result[key][component] = dict(interval=replication.interval(values, 8*n, draws),
+                                          signs=signs(values), leave_one_out=loo)
+    return result
+
+
 def conclusions(registered, unseen):
     decisions = registered["decisions"]
     for key, d in decisions.items():
@@ -98,7 +116,7 @@ def compute(ranking, registration, queue, evaluation, analysis, cfg):
     rows = replication.run(ranking, registration, queue, evaluation, output=analysis)
     registered = read(analysis / "summary.json")
     unseen = diagnose(rows, registered, "unseen")
-    result = dict(decision=conclusions(registered, unseen), unseen=unseen,
+    result = dict(decision=conclusions(registered, unseen), unseen=unseen, sensitivity=sensitivity(unseen),
                   seen=diagnose(rows, registered, "seen"), resources=stage4h5d_cost.study(queue))
     require(cfg == configuration(ranking, registration, queue, evaluation, analysis),
             "Source changed during offline analysis")
