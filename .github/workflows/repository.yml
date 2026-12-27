@@ -1,0 +1,26 @@
+name: Repository checks
+on:
+  pull_request:
+  push:
+    branches: [research-development, 'sky/**']
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify commits, branch and files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python -m checks.repository ci "$GITHUB_BASE_REF" "$BASE" "$HEAD" "$GITHUB_HEAD_REF"
+          else
+            python -m checks.repository ci "$GITHUB_REF_NAME" "$BASE" "$HEAD"
+          fi
+      - run: python -m unittest discover -s tests -p 'test_checks_*.py'
