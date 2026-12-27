@@ -20,3 +20,13 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(data["counts"]["instructions"], 1)
         self.assertEqual(measure("")["found"], 0)
         self.assertLess(data["comparison"]["original"]["found"], data["questions"])
+
+    def test_decision_groups(self):
+        data = report()
+        values = data["comparison"]
+        self.assertEqual(values["current"]["missing"], [])
+        self.assertLess(values["current"]["bytes"], values["original"]["bytes"])
+        for name in ("开发", "边界", "验收", "判断"):
+            self.assertLess(values["without-"+name]["found"], data["questions"])
+        for name in ("branding", "commit", "manifest", "outputs"):
+            self.assertEqual(values["add-"+name]["found"], values["current"]["found"])

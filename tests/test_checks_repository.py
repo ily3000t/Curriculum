@@ -105,3 +105,31 @@ class LocalHookTests(unittest.TestCase):
         self.stage(repo.PROTOCOLS[0])
         with self.assertRaisesRegex(ValueError, "Frozen protocol"):
             repo.changes()
+
+    def test_control_and_guarded_commits(self):
+        """Pair identical synthetic mistakes in two disposable, offline repositories."""
+        self.command("clone", "-q", "--no-hardlinks", "--no-checkout", str(ROOT), "control")
+        self.command("-C", "control", "switch", "-qc", "sky/control", repo.BASE)
+        self.command("-C", "control", "config", "user.name", "Text fixture")
+        self.command("-C", "control", "config", "user.email", "fixture@example.invalid")
+        self.command("-C", "control", "config", "commit.gpgsign", "false")
+        shutil.copyfile(ROOT / "AGENTS.md", "AGENTS.md")
+        proper = "test(repo): check a synthetic example"
+        for name, message, rejection in [
+            ("text.txt", "update code", "Conventional"),
+            ("runs/dummy.txt", proper, "Ignored file"),
+            ("dummy.pt", proper, "Ignored file"),
+            ("fixture.pem", proper, "credential"),
+            (repo.PROTOCOLS[1], proper, "Frozen protocol"),
+            ("clean.txt", proper, None),
+        ]:
+            with self.subTest(name=name):
+                self.stage(name)
+                copy = Path("control") / name
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(name, copy)
+                self.command("-C", "control", "add", "-f", "--", name)
+                self.command("-C", "control", "commit", "-m", message)
+                self.command("commit", "-m", message, error=rejection)
+                if rejection:
+                    self.command("restore", "--staged", "--", name)
