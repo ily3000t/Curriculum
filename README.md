@@ -2,9 +2,9 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**独立复验**　[4H.5 协议](docs/stage-4h5.md)已通过[八种子与新面板隔离核验](summaries/stage-4h5a.md)。主复验比较 Matched Fresh 与 Hard，另用 Replay 检验换场的独立贡献。
+**独立复验**　按 [4H.5 协议](docs/stage-4h5.md)完成[八种子与新面板隔离核验](summaries/stage-4h5a.md)、[24 组训练](summaries/stage-4h5b.md)和[未见车流评估](summaries/stage-4h5c.md)。Matched Fresh 末次到达率最高（76.25%），全程到达率 AUC 相对 Hard 提高 0.00828，相对 Replay 提高 0.00141。两项均低于预定的 0.010，95% 区间均跨零。保留 Hard 基线。
 
-**同风险换场与重复练习**　经 [4H.4A 配对](summaries/stage-4h4a.md)、[4H.4B 试跑](summaries/stage-4h4b.md)及 [4H.4C 训练核验](summaries/stage-4h4c.md)，[4H.4D 未见车流对照](summaries/stage-4h4d.md)发现 Matched Fresh 对 Replay 的到达率 AUC 一胜一平，未通过主判据。相对 Hard 两种子均领先，优势集中在 15 万步，仍需独立复验。
+**同风险换场与重复练习**　经 [4H.4A 配对](summaries/stage-4h4a.md)、[4H.4B 试跑](summaries/stage-4h4b.md)及 [4H.4C 训练核验](summaries/stage-4h4c.md)，[4H.4D 未见车流对照](summaries/stage-4h4d.md)发现 Matched Fresh 对 Replay 的到达率 AUC 一胜一平，未通过主判据。相对 Hard 两种子均领先，优势集中在 15 万步。这两颗历史种子未计入 4H.5。
 
 **场景难度与学习进步**　[4H.1](summaries/stage-4h1.md) 用历史训练首帧拟合风险排序。[4H.2](summaries/stage-4h2.md) 在第二批新车流上复核得到末次失败排序 ROC AUC 0.667。高风险组相对低风险组的净进步差区间跨零。保留风险分层用于诊断，暂停按高风险优先采样。
 
