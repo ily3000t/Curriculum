@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+import os
 from unittest.mock import patch
 
 from curriculum.baseline import validate_config, probe_cases, simulation_plan
@@ -15,7 +16,7 @@ class BudgetTests(unittest.TestCase):
         self.cfg = dict(steps=4000, interval=2000, validation_episodes=3, probe_episodes=2,
                         seed=11, method="sfl", probe_horizon=300)
 
-    @patch.dict("os.environ", SUMO_HOME="SUMO")
+    @patch("os.environ", dict(os.environ, SUMO_HOME="SUMO"))
     def test_resume_keeps_executed_commands_only(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

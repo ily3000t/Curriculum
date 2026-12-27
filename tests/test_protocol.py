@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+import os
 from unittest.mock import patch
 
 from curriculum.records import LEVELS, SPLITS, installed_versions, scenario, simulation_args
@@ -44,7 +45,7 @@ class ProtocolTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scenario("train", seed, "hard", index)
 
-    @patch.dict("os.environ", SUMO_HOME="SUMO")
+    @patch("os.environ", dict(os.environ, SUMO_HOME="SUMO"))
     def test_route_and_seed(self):
         for level in LEVELS:
             case = scenario("smoke", 11, level, 0)

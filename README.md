@@ -297,7 +297,7 @@ $pilot = Read-Host '输入 4F 队列目录'
 | 每一步做什么、如何验收、需要多少计算 | [分阶段实验计划](docs/plan.md) |
 | 哪些论文有配套代码、为什么选择这些基线 | [论文与代码对照表](docs/literature.md) |
 | 第一篇论文如何复现、有哪些默认值容易出错 | [DAROM 复现核对清单](docs/darom-audit.md) |
-| 如何提交代码、隔离结果和记录实验 | [开发约定](AGENTS.md) 与 [运行记录模板](templates/run.json) |
+| 如何提交代码、隔离结果和记录实验 | [开发约定](AGENTS.md)、[自动检查与实测](summaries/repository-checks.md)、[运行记录模板](templates/run.json) |
 
 ## 推荐路线
 

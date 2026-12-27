@@ -17,9 +17,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .provenance import REVISION, UPSTREAM, validate
+
 ROOT = Path(__file__).resolve().parents[1]
 DAROM = ROOT / "external" / "DAROM"
-REVISION = "eabd572fc0aece579e5b553bdc7af27a8b81d03a"
 LEVELS = ("easy", "medium", "hard")
 SPLITS = ("smoke", "train", "validation", "test", "reproduction", "probe", "diagnostic")
 
@@ -106,7 +107,7 @@ def experiment(purpose, config, cases, *, checkpoint=None, deviations=()):
     manifest.update(run_id=directory.name, purpose=purpose, status="starting",
                     protocol_deviations=list(deviations))
     manifest["git"].update(commit_sha=sha, dirty=False, upstream_sha=upstream,
-                           upstream_url="https://github.com/amin-tabrizian/DAROM.git")
+                           upstream_url=UPSTREAM)
     manifest["command"].update(cwd=os.getcwd(), argv=[sys.executable, *sys.orig_argv[1:]],
                                non_secret_overrides={"SUMO_HOME": os.environ.get("SUMO_HOME")})
     manifest["config"]["resolved"] = config
@@ -142,12 +143,17 @@ def experiment(purpose, config, cases, *, checkpoint=None, deviations=()):
         env["sumo"] = subprocess.check_output(
             [simulation_args(cases[0], directory)[0], "--version"], text=True).splitlines()[0]
         manifest["status"] = "running"
+        validate(directory, manifest, expected="running")
         write_json(directory / "run.json", manifest)
         print(f"Run: {directory}", flush=True)
         yield directory, manifest
         if manifest["status"] != "paused":
             manifest["status"] = "completed"
             manifest["summary_path"] = "summary.json"
+            if manifest["git"]["commit_sha"] != sha:
+                raise ValueError("Revision changed in the run record")
+            manifest["config"].setdefault("summary_sha256", digest(directory / "summary.json"))
+            validate(directory, manifest)
     except BaseException:
         manifest["status"] = "failed"
         (directory / "failure.log").write_text(traceback.format_exc(), encoding="utf-8")

@@ -2,7 +2,7 @@
 
 ## 分支与范围
 
-本阶段从验证过的 `main` 建立 `sky/stage-4a-delay-replication`。每个后续阶段在获准启动时从届时验证过的 `main` 建新分支。例如 4B 使用 `sky/stage-4b-retention-sampler`，4C 使用 `sky/stage-4c-retention-pilot`。阶段内原子提交，完成测试与结果核对后以 `--no-ff` 合并，保留分支及合并边界。未验收的工作留在分支上。如需撤销已合并阶段，可在新分支对该合并提交执行 `git revert -m 1 <merge-sha>`，检查后续依赖并通过测试后再合并。保留共享历史。
+4A 当时从 `main` 建立 `sky/stage-4a-delay-replication`。后续开发遵循[当前开发约定](../AGENTS.md)。
 
 4A 只诊断 B0 的冻结策略。诊断是否跑对和研究假设是否成立是两件事。完整报告负结果也算完成诊断。4A 不修改训练器，不执行课程采样，不重新训练，不读取盲测结果。
 
