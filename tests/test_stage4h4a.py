@@ -7,6 +7,19 @@ from curriculum import stage4h4a as a
 
 
 class PairingTests(unittest.TestCase):
+    def test_offline_prefix_cannot_shorten_a_training_run_or_reorder_traffic(self):
+        rows = [dict(case=c, observation="same", steps=101, features={"v": 1})
+                for c in a.cases(613)[:4]]
+        cfg = dict(model=dict(columns=["v"], scale=[1], constants=[]), threshold=[.2, .4])
+        with patch.object(a.risk, "predict", return_value=np.ones(4)):
+            self.assertEqual(a.analyze_prefix(rows, cfg, 613, 4)[1]["reset_steps"], 404)
+            with self.assertRaisesRegex(ValueError, "training split"):
+                a.analyze_pool(rows, cfg, 613)
+            with self.assertRaisesRegex(ValueError, "training split"):
+                a.analyze_prefix(rows[::-1], cfg, 613, 4)
+            with self.assertRaisesRegex(ValueError, "training split"):
+                a.analyze_prefix(rows, cfg, 613, 3)
+
     def test_split_is_disjoint_and_does_not_use_background_range(self):
         pool = [c for s in a.SEEDS for c in a.cases(s)]
         self.assertEqual(len(set(c["sumo"] for c in pool)), 2048)
