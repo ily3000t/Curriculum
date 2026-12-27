@@ -78,7 +78,10 @@ class CheckedEpisodes(TrainingEpisodes):
 
     def reset(self, **kwargs):
         obs, info = super().reset(**kwargs)
-        if self.case["role"] != "background":
+        if self.case["role"] == "natural":
+            require(hashlib.sha256(obs.tobytes()).hexdigest() == self.case["first_hash"],
+                    "Changed natural replay observation")
+        elif self.case["role"] != "background":
             pair = self.schedule.pairs[self.case["pair"]]
             field = "first_hash" if self.case["sumo"] == pair["a"]["sumo"] else "fresh_hash"
             require(hashlib.sha256(obs.tobytes()).hexdigest() == pair[field], "Different first observation")
