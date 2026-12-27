@@ -88,7 +88,13 @@ def balance(pairs, z, rows):
 
 
 def analyze_pool(rows, cfg, seed):
-    require([r["case"] for r in rows] == cases(seed) and all(r["steps"] > 0 for r in rows),
+    return analyze_prefix(rows, cfg, seed, SIZE)
+
+
+def analyze_prefix(rows, cfg, seed, size):
+    """Replay the same matcher on an ordered training prefix for offline cost analysis."""
+    require(0 < size <= SIZE and len(rows) == size and
+            [r["case"] for r in rows] == cases(seed)[:size] and all(r["steps"] > 0 for r in rows),
             "Changed training split or reset steps")
     model = cfg["model"]
     features = [r["features"] for r in rows]

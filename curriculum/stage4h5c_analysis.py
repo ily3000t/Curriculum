@@ -113,10 +113,11 @@ def run(ranking, registration, queue, evaluation, output=None):
                 and meta["command"]["simulation_argv"] == [] and read(output / "scenarios.json") == inputs
                 and meta["config"]["split_manifest_sha256"] == digest(output / "scenarios.json"),
                 "Changed analysis provenance")
-        expected = analyze(stage4h5c.verify(ranking, registration, queue, evaluation))
+        rows = stage4h5c.verify(ranking, registration, queue, evaluation)
+        expected = analyze(rows)
         require(expected == read(output / "summary.json"), "Changed paired analysis")
         print("Verified all training sources, replay ledgers, bootstrap results and decisions.")
-        return
+        return rows
     with experiment(PURPOSE, cfg, inputs, deviations=[
             "Offline analysis only. Resample paired training seeds on the fixed diagnostic panel.",
             "Do not combine with the prior two seeds. Common training A is diagnostic only."

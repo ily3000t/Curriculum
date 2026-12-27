@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[4H.5D 研究决策](summaries/stage-4h5d.md)**　保留 Hard，暂停扩展同风险换场，暂不追加随机新车流消融。按 10 万步共同策略分组，Replay 对 Hard 的全程平均到达率 AUC 增益来自保持原有成功。候选准备和配对仅占本批共享运行时间的 0.64%。
+
 **独立复验**　按 [4H.5 协议](docs/stage-4h5.md)完成[八种子与新面板隔离核验](summaries/stage-4h5a.md)、[24 组训练](summaries/stage-4h5b.md)和[未见车流评估](summaries/stage-4h5c.md)。Matched Fresh 末次到达率最高（76.25%），全程到达率 AUC 相对 Hard 提高 0.00828，相对 Replay 提高 0.00141。两项均低于预定的 0.010，95% 区间均跨零。保留 Hard 基线。
 
 **同风险换场与重复练习**　经 [4H.4A 配对](summaries/stage-4h4a.md)、[4H.4B 试跑](summaries/stage-4h4b.md)及 [4H.4C 训练核验](summaries/stage-4h4c.md)，[4H.4D 未见车流对照](summaries/stage-4h4d.md)发现 Matched Fresh 对 Replay 的到达率 AUC 一胜一平，未通过主判据。相对 Hard 两种子均领先，优势集中在 15 万步。这两颗历史种子未计入 4H.5。
