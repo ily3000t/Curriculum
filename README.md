@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[4H.6A 自然车流复测](summaries/stage-4h6a.md)**　八颗种子都观察到持续失效，1.5 万步静态预算检查通过。首次成功优先未能改善覆盖，建议先试自然随机重练。上一阶段保存在 [research-4h.5](https://github.com/ily3000t/Curriculum/tree/research-4h.5)。
+
 **[4H.5D 研究决策](summaries/stage-4h5d.md)**　保留 Hard，暂停扩展同风险换场，暂不追加随机新车流消融。按 10 万步共同策略分组，Replay 对 Hard 的全程平均到达率 AUC 增益来自保持原有成功。候选准备和配对仅占本批共享运行时间的 0.64%。
 
 **独立复验**　按 [4H.5 协议](docs/stage-4h5.md)完成[八种子与新面板隔离核验](summaries/stage-4h5a.md)、[24 组训练](summaries/stage-4h5b.md)和[未见车流评估](summaries/stage-4h5c.md)。Matched Fresh 末次到达率最高（76.25%），全程到达率 AUC 相对 Hard 提高 0.00828，相对 Replay 提高 0.00141。两项均低于预定的 0.010，95% 区间均跨零。保留 Hard 基线。
