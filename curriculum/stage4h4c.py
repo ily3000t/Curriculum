@@ -35,16 +35,22 @@ def prepare(cfg, rows):
 
 
 def verify(ranking, directory, expected_seed=None, sha=None):
+    seed = read(directory / "run.json")["seeds"]["train"]
+    require(expected_seed is None or expected_seed == seed, "Unexpected trial seed")
+    return verify_trial(directory, configuration(ranking, seed), PURPOSE, sha)
+
+
+def verify_trial(directory, registered, purpose, sha):
     meta = read(directory / "run.json")
     seed = meta["seeds"]["train"]
     config = meta["config"]
-    require(meta["status"] == "completed" and meta["purpose"] == PURPOSE and not meta["git"]["dirty"]
+    require(meta["status"] == "completed" and meta["purpose"] == purpose and not meta["git"]["dirty"]
             and meta["git"]["upstream_sha"] == REVISION and meta["environment"]["device"] == "cuda"
-            and (expected_seed is None or expected_seed == seed)
+            and registered["seed"] == seed
             and (sha is None or meta["git"]["commit_sha"] == sha), "Invalid trial provenance")
     for name, key in (("scenarios", "split_manifest"), ("resets", "resets"), ("summary", "summary")):
         require(digest(directory / (name+".json")) == config[key+"_sha256"], "Changed "+name)
-    cfg = prepare(configuration(ranking, seed), read(directory / "resets.json"))
+    cfg = prepare(registered, read(directory / "resets.json"))
     require(cfg == config["resolved"] and cfg["matching"]["scenarios"] == config["scenario_file_hashes"]
             and read(directory / "scenarios.json") == stage4h4a.cases(seed), "Changed protocol or bank")
     for arm in ARMS:
@@ -59,11 +65,17 @@ def check_source(sha):
 
 
 def run_seed(ranking, seed, queue, state):
-    sha = state["commit_sha"]
     cfg = configuration(ranking, seed)
+    note = "Engineering gate only." if cfg["pilot"] else "Two historical development seeds, exploratory."
+    return run_trial(cfg, queue, state, PURPOSE, note)
+
+
+def run_trial(cfg, queue, state, purpose, note):
+    """Use exactly the same training, metering and recovery path across matched cohorts."""
+    sha, seed = state["commit_sha"], cfg["seed"]
     cases = stage4h4a.cases(seed)
-    with experiment(PURPOSE, cfg, cases, deviations=[
-            "Engineering gate only." if cfg["pilot"] else "Two historical development seeds, exploratory.",
+    with experiment(purpose, cfg, cases, deviations=[
+            note,
             "Shared Hard prefix and single reset bank per seed. No evaluation feedback.",
             "Candidate simulation argv in manifest, training argv in arm journals. Restore reported separately."
     ]) as (directory, meta):
@@ -76,7 +88,10 @@ def run_seed(ranking, seed, queue, state):
                              reset=initial_risk.SEED, held_out=cfg["evaluation"]["seed"])
         meta["command"]["training_argv_ledgers"] = [a+"/training.jsonl" for a in ARMS]
         meta["queue"] = queue.name
-        meta["pilot_evidence"] = state.get("gate")
+        if "registration" in state:
+            meta["registration"] = state["registration"]
+        else:
+            meta["pilot_evidence"] = state.get("gate")
         jobs = meta["jobs"] = {}
         write_json(directory / "run.json", meta)
         start = time.perf_counter()
