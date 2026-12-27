@@ -20,7 +20,7 @@ def rollout(env, case, policy, *, probe_horizon=None, reference_probe=None):
         raise ValueError("Full probe replay requires the original scenario")
     obs, _ = env.reset(options={"case": case})
     if (case.get("split") == "diagnostic" or screening or
-            case.get("phase") in ("stage4a1", "stage4e1", "stage4h4d", "stage4h5c")):
+            case.get("phase") in ("stage4a1", "stage4e1", "stage4h4d", "stage4h5c", "stage4h6a")):
         case = dict(case, initial_observation=hashlib.sha256(obs.tobytes()).hexdigest())
     trace = hashlib.sha256()
     delays = hashlib.sha256()

@@ -123,20 +123,27 @@ def run(ranking, queue, workers):
     evaluate(queue, sources(ranking, queue), PURPOSE, workers)
 
 
-def evaluate(queue, design, purpose, workers):
+def evaluate(queue, design, purpose, workers, *, training_only=False):
     require(1 <= workers <= 16, "Expected 1 to 16 workers")
     cfg = dict(design, workers=workers)
     groups = cfg["groups"]
     inputs = [case for batch in groups.values() for case in batch]
     settings = {k: cfg[k] for k in ("backend", "safety", "delay_mode")}
-    with experiment(purpose, cfg, inputs, deviations=[
+    notes = [
             "Development panel only. No training, selection or final test.",
             "Shared weights through 100k evaluated once per seed and panel.",
             f"Common training A episodes kept separate from diagnostic {cfg['seed']}."
-    ]) as (directory, meta):
+    ]
+    if training_only:
+        require(all(c["split"] == "train" for c in inputs), "Expected training traffic only")
+        notes = ["Training traffic diagnostic only. No updates, selection or held-out cases.",
+                 "Shared fork policy evaluated once. Later policies use the same traffic and delays."]
+    with experiment(purpose, cfg, inputs, deviations=notes) as (directory, meta):
         require(all(s["scenarios"] == meta["config"]["scenario_file_hashes"] for s in cfg["training"].values()),
                 "Changed SUMO inputs")
-        meta["seeds"].update(training=list(map(int, cfg["training"])), diagnostic=cfg["seed"])
+        meta["seeds"].update(training=list(map(int, cfg["training"])))
+        if not training_only:
+            meta["seeds"]["diagnostic"] = cfg["seed"]
         meta["command"]["simulation_argv"] = [simulation_args(c, directory / name)
             for name, job in cfg["jobs"].items() for c in groups[job["group"]]]
         ledgers = meta["config"]["ledgers"] = {}
