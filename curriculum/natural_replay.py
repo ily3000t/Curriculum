@@ -83,3 +83,21 @@ class NaturalSchedule(Schedule):
         require(self.memory["active"] == case["index"], "Unexpected replay termination")
         self.memory["finished"] += 1
         self.memory["active"] = None
+
+
+def check_unused_strata(memory, background):
+    zero = dict(low=0, middle=0, high=0)
+    require(memory == dict(background=background, first=0, cursor=0, active=None,
+                           used=zero, finished=zero), "Expected a pristine Hard fork before intervention")
+
+
+class HistoricalNaturalSchedule(NaturalSchedule):
+    """Keep the original fork intact through restore and convert only its unused counters."""
+
+    def next_case(self, seed, episode):
+        if "first" in self.memory:
+            check_unused_strata(self.memory, episode)
+            require(self.arm == "natural" and self.spent > self.cfg["prefix"],
+                    "Finish the fork's open episode before changing schedules")
+            self.memory = dict(background=episode, finished=0, active=None, used=0)
+        return super().next_case(seed, episode)
