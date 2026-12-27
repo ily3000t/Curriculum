@@ -18,7 +18,7 @@ from .stratified_traffic import MeteredEpisodes, StratifiedSchedule
 from .verify_resume import compare_state
 
 
-def train_arm(directory, cfg, arm, fork, pause, schedule_type=StratifiedSchedule):
+def train_arm(directory, cfg, arm, fork, pause, schedule_type=StratifiedSchedule, fork_folder=None):
     folder = directory / arm
     folder.mkdir()
     initialize_rng(cfg["seed"])
@@ -26,8 +26,9 @@ def train_arm(directory, cfg, arm, fork, pause, schedule_type=StratifiedSchedule
     ledger = folder / "training.jsonl"
     require((arm == "hard") == (fork is None), "Wrong fork source")
     if fork:
-        state = load_state(directory / "hard", "fork", fork)
-        ledger.write_bytes((directory / "hard" / "fork.jsonl").read_bytes())
+        source = fork_folder if fork_folder is not None else directory / "hard"
+        state = load_state(source, "fork", fork)
+        ledger.write_bytes((source / "fork.jsonl").read_bytes())
     with ledger.open("a", encoding="utf-8") as journal, (folder / "training.log").open("x") as log, \
             redirect_stdout(log), open_env(folder) as raw:
         env = MeteredEpisodes(raw, folder, cfg["seed"], journal, schedule=schedule)
