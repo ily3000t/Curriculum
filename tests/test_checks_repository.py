@@ -55,8 +55,11 @@ class LocalHookTests(unittest.TestCase):
         os.chdir(folder.name)
         self.command("clone", "-q", "--no-hardlinks", "--no-checkout", str(ROOT), ".")
         self.command("switch", "-qc", "sky/fixture", repo.BASE)
-        if not self.command("branch", "--list", repo.TARGET):
-            self.command("branch", repo.TARGET, repo.BASE)
+        # A clone of a checkout already on the integration branch creates that
+        # local branch automatically. Keep it separate from the frozen fixture.
+        if self.command("branch", "--list", repo.TARGET):
+            self.command("branch", "-m", repo.TARGET, "fixture-original-integration")
+        self.command("branch", repo.TARGET, repo.BASE)
         self.command("config", "user.name", "Test fixture")
         self.command("config", "user.email", "fixture@example.invalid")
         self.command("config", "commit.gpgsign", "false")
