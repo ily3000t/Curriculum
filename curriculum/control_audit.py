@@ -9,6 +9,7 @@ from .darom import TERMINALS
 from .matched_audit import load_state
 from .model import checkpoint_info
 from .records import LEVELS, digest, simulation_args
+from .verify_resume import compare_state
 from .schedule import Schedule
 from .stage4f import check_delays
 from .stage4i1 import costs, probes, trial
@@ -89,9 +90,30 @@ def verify_arm(folder, cfg, job, initial):
             "Changed training history")
     end = load_state(folder, "end", pointer)
     rows = lines(folder/"training.jsonl")
+    source = folder
+    prefix = 0
+    if cfg["pilot"]:
+        midpoint = read(folder/"midpoint.json")
+        require(midpoint["steps"] == cfg["steps"]//2 and job["restored"]["ledger"] == midpoint["ledger"],
+                "Wrong restart boundary")
+        compare_state(load_state(folder, "midpoint", midpoint), load_state(folder, "restored", job["restored"]))
+        if "prefix" in job:
+            prior = job["prefix"]
+            source = folder.parent.parent/prior["run"]/cfg["method"]
+            old = read(source.parent/"run.json")
+            require(old["status"] == "failed" and old["config"]["resolved"] == cfg and
+                    old["git"]["commit_sha"] == prior["sha"] and
+                    digest(source.parent/"run.json") == prior["manifest"] and
+                    digest(source/"job.json") == prior["job"] and read(source/"job.json")["pointer"] == midpoint,
+                    "Changed pilot prefix")
+            before = lines(source/"training.jsonl")
+            require(digest(source/"training.jsonl") == midpoint["ledger"] and rows[:len(before)] == before,
+                    "Changed prior ledger")
+            prefix = len(before)//2+1
     cases, commands = [], []
-    for start in rows[::2]:
-        require(start["argv"] == simulation_args(start["case"], folder), "Changed SUMO training command")
+    for idx, start in enumerate(rows[::2]):
+        origin = source if idx < prefix else folder
+        require(start["argv"] == simulation_args(start["case"], origin), "Changed SUMO training command")
         cases.append(start["case"])
         commands.append(start["argv"])
     batches = probes(cfg)
@@ -105,7 +127,8 @@ def verify_arm(folder, cfg, job, initial):
         data = lines(path)
         spent[t] = probe_cost(cfg, batch, data)
         evaluations[t] = (data, evidence["selection"])
-        commands.extend(simulation_args(case, target) for case in batch)
+        origin = source/f"probe-{t}" if t <= cfg["steps"]//2 else target
+        commands.extend(simulation_args(case, origin) for case in batch)
         cases.extend(batch)
     replay(cfg, rows, end, evaluations)
     if cfg["pilot"]:

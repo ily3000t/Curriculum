@@ -1,6 +1,7 @@
 """Pilot and audit the training path shared by the three independent curricula."""
 
 import argparse
+import shutil
 from pathlib import Path
 
 import torch
@@ -23,7 +24,39 @@ def check_env(folder, meta, profile):
             meta["config"]["scenario_file_hashes"] == profile["scenarios"], "Training environment drift")
 
 
-def start_trial(parent, cfg, profile, initial, state):
+def import_midpoint(source, folder, cfg, profile):
+    old = read(source/"run.json")
+    require(cfg["pilot"] and cfg["method"] == "sfl" and old["purpose"] == PURPOSE and
+            old["status"] == "failed" and old["config"]["resolved"] == cfg and
+            source.resolve().parent == folder.resolve().parent.parent, "Invalid pilot restart source")
+    check_env(source, old, profile)
+    prior = source/cfg["method"]
+    job = read(prior/"job.json")
+    t = cfg["steps"]//2
+    require(job["pointer"]["steps"] == t and not job["restores"] and
+            digest(prior/"training.jsonl") == job["pointer"]["ledger"] and
+            set(job["probes"]) == set(map(str, cfg["grid"][1:3])), "Incomplete pilot midpoint")
+    folder.mkdir()
+    for suffix in (".pt", ".jsonl", ".json"):
+        shutil.copyfile(prior/(job["key"]+suffix), folder/("midpoint"+suffix))
+    shutil.copyfile(prior/"training.jsonl", folder/"training.jsonl")
+    for step in cfg["grid"][:3]:
+        name = f"budget-{step}.zip"
+        require(digest(prior/name) == job["checkpoints"][str(step)]["sha256"], "Changed pilot weights")
+        shutil.copyfile(prior/name, folder/name)
+        if step:
+            target = folder/f"probe-{step}"
+            target.mkdir()
+            ledger = f"episodes-{cfg['seed']}.jsonl"
+            path = prior/target.name/ledger
+            require(digest(path) == job["probes"][str(step)]["sha256"], "Changed pilot probes")
+            shutil.copyfile(path, target/ledger)
+    job.update(key="midpoint", prefix=dict(run=source.name, sha=old["git"]["commit_sha"],
+               manifest=digest(source/"run.json"), job=digest(prior/"job.json")))
+    write_json(folder/"job.json", job)
+
+
+def start_trial(parent, cfg, profile, initial, state, midpoint=None):
     seed, method = cfg["seed"], cfg["method"]
     preview = [scenario("train", seed, level, 0) for level in plan.LEVELS]
     preview.extend(c for batch in plan.probes(cfg).values() for c in batch)
@@ -41,7 +74,9 @@ def start_trial(parent, cfg, profile, initial, state):
         write_json(directory/"run.json", meta)
         folder = directory / method
         pause = parent/"PAUSE"
-        complete = isolated(train, folder, cfg, initial, pause)
+        if midpoint:
+            import_midpoint(midpoint, folder, cfg, profile)
+        complete = isolated(train, folder, cfg, initial, pause, bool(midpoint))
         if cfg["pilot"] and not complete and not pause.exists():
             complete = isolated(train, folder, cfg, initial, pause, True)
         if not complete:
@@ -103,7 +138,7 @@ def verify(registration, directory):
     return report
 
 
-def run(registration):
+def run(registration, midpoint=None):
     require(torch.cuda.is_available(), "GPU required")
     cfg, data = plan.registered(registration)
     cases = [scenario("train", plan.PILOT, level, 0) for level in plan.LEVELS]
@@ -118,7 +153,8 @@ def run(registration):
         initial = None
         try:
             for job in cfg["pilot_jobs"]:
-                directory = start_trial(parent, job, data["profile"], initial, state)
+                directory = start_trial(parent, job, data["profile"], initial, state,
+                                        midpoint if job["method"] == "sfl" else None)
                 if directory is None:
                     state["status"] = meta["status"] = "paused"
                     return
@@ -141,6 +177,7 @@ def run(registration):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("registration", type=Path)
+    parser.add_argument("--sfl-midpoint", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--start", action="store_true")
     mode.add_argument("--verify", type=Path)
@@ -148,4 +185,4 @@ if __name__ == "__main__":
     if args.verify:
         print(verify(args.registration, args.verify))
     else:
-        run(args.registration)
+        run(args.registration, args.sfl_midpoint)

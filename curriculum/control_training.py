@@ -68,7 +68,9 @@ def train(folder, cfg, initial, pause, restart=False):
                     "Unexpected resume ledger")
             state = load_state(folder, key, job["pointer"])
             cost = recovery.restore(state, model, env)
-            compare_state(state, recovery.capture(model, env))
+            restored = snapshot(folder, "restored", model, env)
+            compare_state(state, load_state(folder, "restored", restored))
+            job["restored"] = restored
             job["restores"].append(dict(step=model.num_timesteps, steps=cost, argv=raw.session.args,
                                         active=len(state["actions"]), case=env.case))
             del state
@@ -95,6 +97,8 @@ def train(folder, cfg, initial, pause, restart=False):
                 job["probes"][str(t)] = dict(selection=result, sha256=digest(target/f"episodes-{seed}.jsonl"))
                 job["probe_seconds"] += time.perf_counter()-start
             key = "end" if t == cfg["steps"] else f"rolling-{(t//period)%2}"
+            if cfg["pilot"] and t == cfg["steps"]//2:
+                key = "midpoint"
             job.update(key=key, pointer=snapshot(folder, key, model, env))
             write_json(folder/"job.json", job)
             write_json(folder/"progress.json", dict(training=t, probes=schedule.probe_steps))

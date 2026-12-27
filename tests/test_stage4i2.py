@@ -1,5 +1,6 @@
 import hashlib
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -45,6 +46,11 @@ class ControlTests(unittest.TestCase):
         results["sfl"]["result"]["training"] -= 150
         with self.assertRaises(ValueError):
             pilot.summarize(results)
+
+    @patch("curriculum.stage4i2.read", return_value={"purpose": pilot.PURPOSE, "status": "failed"})
+    def test_no_pilot_prefix_for_formal_training(self, _):
+        with self.assertRaisesRegex(ValueError, "Invalid pilot"):
+            pilot.import_midpoint(Path("old"), Path("new"), plan.trial(304, "sfl"), {})
 
     @patch("curriculum.stage4i2.torch.cuda.is_available", return_value=False)
     def test_no_cpu_fallback(self, _):
