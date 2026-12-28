@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[4I 固定八种子的七方法比较](summaries/stage-4i5.md)**　Fresh 全程到达率最高（53.1875%），比 SFL 迁移版高 7.797 个百分点。对 Hard 和 Replay 分别高 0.828 和 0.141 个百分点，均未达到预设门槛。保留 Fresh 为候选，换场的独立收益尚未证实。相同仿真开销上限下，Natural 在可用快照中到达率最高。[冻结协议](docs/stage-4i.md) · [训练记录](summaries/stage-4i3.md) · [逐种子数据](summaries/stage-4i5.csv) · [复算测试](tests/test_stage4i5_summary.py)
+
 **[4H.6D 固定八种子的四方法比较](summaries/stage-4h6d.md)**　Natural 在 15 万步时到达率最高（74.25%），全程比 Hard 高 0.797 个百分点，末次到达率降至 72.75%。Fresh 全程和末次到达率数值最高。保留 Natural 的局部优势，继续以 Hard 为基线。[训练与成本](summaries/stage-4h6c.md) · [逐种子数据](summaries/stage-4h6d.csv)
 
 后续开发固定训练种子 304、309、329、361、363、392、426、440，见[开发协议](curriculum/development.py)。在诊断面板 473 上按种子配对，先看全程到达率曲线面积，再看末次到达率和碰撞率。沿用这组数据的比较仅用于开发。
