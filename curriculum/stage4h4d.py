@@ -123,13 +123,13 @@ def run(ranking, queue, workers):
     evaluate(queue, sources(ranking, queue), PURPOSE, workers)
 
 
-def evaluate(queue, design, purpose, workers, *, training_only=False):
+def evaluate(queue, design, purpose, workers, *, training_only=False, notes=None):
     require(1 <= workers <= 16, "Expected 1 to 16 workers")
     cfg = dict(design, workers=workers)
     groups = cfg["groups"]
     inputs = [case for batch in groups.values() for case in batch]
     settings = {k: cfg[k] for k in ("backend", "safety", "delay_mode")}
-    notes = [
+    notes = notes or [
             "Development panel only. No training, selection or final test.",
             "Shared weights through 100k evaluated once per seed and panel.",
             f"Common training A episodes kept separate from diagnostic {cfg['seed']}."
