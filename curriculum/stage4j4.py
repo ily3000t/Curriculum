@@ -125,8 +125,8 @@ def select(mask, values):
     return np.where(enough, best, 0), enough
 
 
-def compute(rows, features):
-    buckets, cuts = labels(rows, features)
+def compute(rows, features, classifier=labels):
+    buckets, cuts = classifier(rows, features)
     shape = (len(DEV.seeds), DEV.cases)
     rng = np.random.default_rng(SETTINGS["seed"])
     sw, cw = [rng.multinomial(n, np.full(n, 1/n), size=SETTINGS["draws"]) for n in shape]

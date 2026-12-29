@@ -7,6 +7,13 @@ from curriculum.j_panel import public
 
 
 class SceneTests(unittest.TestCase):
+    def test_relative_speed_bands_do_not_turn_absence_into_zero(self):
+        from curriculum.stage4j4_speed import speed_labels
+        data = [dict(front_dv=v, rear_dv=v) for v in ("", "3", "7")]
+        bins, cuts = speed_labels([{"case": i} for i in range(3)], data)
+        self.assertEqual(cuts["front"], 5)
+        self.assertEqual([r["front_dv"] for r in bins], ["absent", "lower", "upper"])
+
     def test_age_overwrite_stale_and_missing(self):
         self.assertEqual(scene.received_age([2, 1, 2, 0, 3]), [1, 2, 1, 0, 1])
         self.assertEqual(scene.received_age([0, 0, 0]), [0, 0, 0])
