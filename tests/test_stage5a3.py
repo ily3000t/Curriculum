@@ -1,7 +1,10 @@
 import unittest
 
 from curriculum.mixed_schedule import MixedSchedule, Source, needs_practice, next_source
-from test_stage5a2 import fixture
+if __package__:
+    from .test_stage5a2 import fixture
+else:
+    from test_stage5a2 import fixture
 
 
 class SchedulingTests(unittest.TestCase):
@@ -59,3 +62,27 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(s.next_case(304, 8)["index"], s.cfg["pairs"][0]["a"]["index"])
         with self.assertRaises(ValueError):
             self.start(history_steps=-1)
+
+    def test_per_action_charges_under_unequal_durations(self):
+        for mode in ("cycle", "window", "continuous"):
+            s = MixedSchedule(mode, self.start().cfg)
+            seen = []
+            while s.spent < s.budget:
+                index = s.episodes["hard"]
+                case = s.next_case(304, index)
+                n = min(200 if index < 8 else 71+index % 53, s.budget-s.spent)
+                if case.get("rehearsal"):
+                    seen.append(case["sumo"])
+                    n = min(n, case["rehearsal_limit"])
+                    for _ in range(n):
+                        s.control["hard"] += 1
+                        s.charge_rehearsal(case, 1)
+                    s.finish_rehearsal(case, "Rehearsal Budget")
+                else:
+                    s.control["hard"] += n
+            self.assertEqual(s.spent, 10000)
+            self.assertEqual(s.memory["mix"]["start"], 1600)
+            self.assertEqual(s.memory["mix"]["history_used"], 30)
+            self.assertEqual(s.memory["used"], s.limits)
+            self.assertEqual(len(set(seen)), 4)
+            self.assertEqual(s.next_case(304, s.episodes["hard"])["role"], "background")
