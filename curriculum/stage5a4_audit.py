@@ -36,7 +36,7 @@ def add_exposure(totals, meter, source, t, n):
     totals[source+"_age_sum"] += int((when-count*np.arange(t+1, t+n+1)).sum())
 
 
-def trace(cfg, mode, rows, end, meter, forecast):
+def trace(cfg, mode, rows, end, meter, forecast, *, boundaries=range(6000, 8251, 250)):
     s = MixedSchedule(mode, cfg)
     start, pivot, total = forecast["first_end"], cfg["pivot"], cfg["steps"]
     require(len(rows) % 2 and rows[-1]["case"] == end["active_case"]
@@ -104,9 +104,12 @@ def trace(cfg, mode, rows, end, meter, forecast):
                   H_estimate=forecast["H"], B_estimate=forecast["B"], reads=actual, estimate=estimated,
                   reads_per_slot=round(actual/s.total, 5), error_pct=round(100*(actual-estimated)/estimated, 4),
                   guard_cases=totals["guard_cases"], guard_controls=totals["guard_controls"], cuts=outcomes[LIMIT])
-    for lower in range(6000, 8001, 250):
-        result[f"special_{lower}_{lower+250}"] = sum(max(0, min(b, lower+250)-max(a, lower)) for a, b in practice)
-    result["special_after_8250"] = sum(max(0, b-max(a, 8250)) for a, b in practice)
+    require(boundaries[0] <= start and boundaries[-1] <= total, "Invalid reporting range")
+    for lower, upper in zip(boundaries, boundaries[1:]):
+        require(lower < upper, "Unordered reporting boundaries")
+        result[f"special_{lower}_{upper}"] = sum(max(0, min(b, upper)-max(a, lower)) for a, b in practice)
+    if boundaries[-1] < total:
+        result[f"special_after_{boundaries[-1]}"] = sum(max(0, b-max(a, boundaries[-1])) for a, b in practice)
     for k in (*labels, *BANDS):
         if k in ("E", "H", "B"):
             result[k+"_cases"] = counts[k]
