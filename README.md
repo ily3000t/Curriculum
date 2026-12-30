@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[5A 固定混合课程的离线验收](summaries/stage-5a3.md)**　八个种子、三种调度，H 历史重练和 B 同风险换场各 7500 步。4616 次 SUMO 重置核对通过，24 组离线调度配额均一致。尚未训练 5A 模型。[冻结协议](docs/stage-5a.md) · [预算测算](summaries/stage-5a1.md) · [场景池](summaries/stage-5a2.md) · [逐种子数据](summaries/stage-5a3.csv)
+
 **[4K 周期练习与十方法比较](summaries/stage-4k8.md)**　24 组训练与 13600 个评估回合已完成。Fresh-Cycle 全程 53.672%，末次到达 77.875%、碰撞 20.250%。Natural-Cycle 对 Hard 全程八种子全胜，独立仿真步数接近 Hard。三种周期组相对原方法均未达到预设门槛。[预注册方案](docs/stage-4k.md) · [逐种子数据](summaries/stage-4k7-metrics.csv) · [时机与换场](summaries/stage-4k7.md) · [本地交互报告](summaries/stage-4k8.html)
 
 **[4J 离线诊断与研究决策](summaries/stage-4j5.md)**　Fresh 末次相对 Hard 多到达 23 次，Natural 中期优势主要来自保持。排除同种子和同车流后，13 种分组都没有超过固定 Fresh。[逐场景转换](summaries/stage-4j3.md) · [交通特征](summaries/stage-4j4.md) · [本地交互报告](summaries/stage-4j5.html)
