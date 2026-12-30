@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4K · 周期练习与驾驶表现</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#192d37,#dce8ec);--bg:light-dark(#f6f7f5,#16232c);--paper:light-dark(#fff,#1c2e39);--line:light-dark(#dce3e5,#3e5460);--blue:light-dark(#13568c,#83c7ff);--good:light-dark(#006a56,#75dfc2);--bad:light-dark(#ad4623,#ffae8d);--soft:light-dark(#476473,#b2c8d2)}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);margin:0;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1090px;margin:auto;padding:32px 18px 60px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:clamp(23px,4vw,32px);margin:5px 0 10px}h2{font-size:19px;margin:0}p{color:var(--soft);margin:9px 0;font-size:14px}small{font-weight:600;letter-spacing:1px;color:var(--blue)}
+section{background:var(--paper);padding:20px 24px;margin:20px 0;border:1px solid var(--line);border-radius:13px}select{font:inherit;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);padding:8px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:9px 0}th,td{padding:9px;text-align:right;border-bottom:1px solid var(--line);font-weight:400}th{font-size:13px;color:var(--soft)}th:first-child,td:first-child{text-align:left;padding-left:0}tr:last-child td{border:0}td:first-child{font-weight:600}
+.gain{color:var(--good)}.loss{color:var(--bad)}.main{color:var(--blue);font-weight:600}.bar{display:inline-block;width:clamp(64px,10vw,118px);margin-right:12px;background:color-mix(in srgb,var(--soft) 10%,transparent);vertical-align:middle}.bar i{display:block;height:8px;background:currentColor}
+.both{display:grid;grid-template-columns:1fr 1fr;gap:24px}.both>div{min-width:0}
+@media(max-width:800px){.both{grid-template-columns:1fr}main{padding:16px 10px 40px}section{padding:14px}td,th{padding:8px 6px}}
+</style>
+<main>
+<header><div><small>SUMO　/　4K　·　固定开发集</small><h1>把练习拆成两段，驾驶表现如何变化？</h1></div>
+<label>训练种子　<select id="seed"><option value="all">全部 8 个</option></select></label></header>
+<p>每个种子评估相同的 100 条未见车流。五个正式验证点均匀间隔 5 万步。Cycle 表示在中间加入一段自然训练，再继续剩余专项练习。</p>
+<section><div class="row"><h2>十种方法的正式比较</h2><label>指标　<select id="metric"><option value="auc">全程到达率</option><option value="a200">末次到达率</option><option value="collision">末次碰撞率</option><option value="kept">能力保持率</option><option value="recovered">失败恢复率</option><option value="sim">独立仿真成本</option></select></label></div>
+<div class="scroll" aria-live="polite" id="ranking"></div><p id="note"></p></section>
+<section><div class="row"><h2>周期组相对原方法的变化</h2><label>方法　<select id="family"><option value="natural">Natural</option><option value="replay">Replay</option><option value="fresh">Fresh</option></select></label></div>
+<div class="both"><div><p>同种子相减，单位为百分点。碰撞下降更好。</p><div class="scroll" id="delta"></div></div>
+<div><p>周期组的额外快照仅用于诊断，实际步数取所选种子的均值。</p><div class="scroll" id="snap"></div><p id="exposure"></p></div></div>
+</section>
+<section><h2>八种子配对估计</h2><p>按种子配对重采样 10,000 次。区间跨零时，改善和退化都与当前数据相容。</p>
+<div class="scroll" id="interval"></div><p>交互项衡量拆分练习后，Fresh 相对 Replay 的全程差距变化了多少。胜负按全程差的正负计数。</p></section>
+<p>开发面板 473　·　从 10 万步状态继续训练　·　未使用最终测试集　·　同一批种子的重复比较不能替代独立复验</p>
+</main>
+<script>
+const data=__PAYLOAD__;
+const get=id=>document.getElementById(id);
+const names={hard:"Hard",replay:"Replay",natural:"Natural",fresh:"Fresh",staged:"Staged",uniform:"Uniform",sfl:"SFL",natural_cycle:"Natural-Cycle",fresh_cycle:"Fresh-Cycle",replay_cycle:"Replay-Cycle"};
+const fmt=(n,d=2)=>n.toFixed(d);
+const change=(n,bad=false)=>'<span class="'+(n===0?"":((n>0)!==bad?"gain":"loss"))+'">'+(n>0?"+":"")+fmt(n,3)+'</span>';
+const sum=(xs,k)=>xs.reduce((v,x)=>v+Number(x[k]),0), avg=(xs,k)=>sum(xs,k)/xs.length;
+const table=(id,head,rows)=>get(id).innerHTML='<table><thead><tr>'+head.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+for (const s of new Set(data.metrics.map(x=>x.seed))) get("seed").add(new Option(s,s));
+function render(){
+ const metric=get("metric").value, parent=get("family").value, arm=parent+"_cycle";
+ const selected=r=>get("seed").value==="all"||r.seed===get("seed").value;
+ const rows=data.metrics.filter(selected);
+ const value=(a,k)=>{const xs=rows.filter(r=>r.arm===a);
+ if(k==="kept"||k==="recovered")return 100*sum(xs,k)/(k==="kept"?sum(xs,"a100"):xs.length*100-sum(xs,"a100"));
+ return avg(xs,k)/(k==="sim"?10000:1)};
+ const lower=["sim","collision"].includes(metric);
+ const sorted=Object.keys(names).sort((a,b)=>(lower?1:-1)*(value(a,metric)-value(b,metric)));
+ const hi=metric==="sim"?Math.ceil(Math.max(...sorted.map(a=>value(a,metric)))):100;
+ table("ranking",["方法",get("metric").selectedOptions[0].text+(metric==="sim"?" · 万步":" · %"),"15 万到达 %","20 万到达 %","碰撞 %","紧停 %","超时 %","仿真万步"],sorted.map(a=>{
+ const v=value(a,metric);
+ return [names[a],'<span class="main"><span class="bar"><i style="width:'+(v/hi*100)+'%"></i></span>'+fmt(v,metric==="auc"?3:2)+'</span>',...["a150","a200","collision","emergency","timeout","sim"].map(k=>fmt(value(a,k)))];
+ }));
+ get("note").textContent=({kept:"10 万步到达的场景中，20 万步仍到达的比例。",recovered:"10 万步失败的场景中，20 万步到达的比例。",sim:"从零训练的仿真成本含重置、候选生成和探测。历史组与周期组复用的部分按单独训练计入。",auc:"全程分数按 0、5、10、15、20 万步的到达率以 1、2、2、2、1 加权，越高越好。",collision:"末次碰撞率越低越好，同时关注紧停是否增加。",a200:"末次到达率越高越好。排名随当前指标变化。"}[metric])+" Uniform、Staged 和 SFL 在 10 万步时的起点不同。";
+ const d=data.contrasts.filter(r=>selected(r)&&r.comparison===arm+"-"+parent).sort((a,b)=>a.seed-b.seed);
+ const delta=(s,row)=>[s,...["auc","middle","final","collision"].map(k=>change(avg(row,k),k==="collision"))];
+ table("delta",["种子","全程","15 万","20 万","碰撞"],[...d.map(r=>delta(r.seed,[r])),...(d.length>1?[delta("均值",d)]:[])]);
+ const points={first:"首轮 A",block1:"第一段末",pivot:"15 万",block2:"第二段末",late:"17.5 万",final:"20 万"};
+ const list=Object.keys(points).map(k=>data.checkpoints.filter(r=>selected(r)&&r.arm===arm&&r.event===k)).filter(xs=>xs.length);
+ table("snap",["时点","控制步","到达 %","碰撞 %","紧停 %"],list.map(xs=>[points[xs[0].event],Math.round(avg(xs,"step")),...["arrived","collision","emergency"].map(k=>fmt(avg(xs,k)))]));
+ const per=a=>{const rs=data.replay.filter(r=>selected(r)&&r.arm===a&&["single","block1","block2"].includes(r.source));return fmt(sum(rs,"draws")/sum(rs,"written"),1)};
+ get("exposure").textContent="每条专项经验到训练结束时平均被抽取 "+per(arm)+" 次（实测），原方法为 "+per(parent)+" 次（复算）。";
+}
+for(const id of ["seed","metric","family"])get(id).addEventListener("change",render);
+const titles=["Natural-Cycle − Natural","Replay-Cycle − Replay","Fresh-Cycle − Fresh","换场与时机交互"];
+table("interval",["比较","全程差（百分点）","95% 区间","胜 / 平 / 负"],["natural_cycle-natural","replay_cycle-replay","fresh_cycle-fresh","interaction"].map((k,i)=>{
+ const x=data.results[k];return [titles[i],change(x.auc.mean*100),x.auc.ci95.map(v=>fmt(v*100,3)).join(" 至 "),[x.wins,x.ties,x.losses].join(" / ")]}));
+render();
+</script>
+</html>
