@@ -43,3 +43,36 @@ class PublicAudit(unittest.TestCase):
             subset = [r for r in schedules if r["mode"] == mode]
             self.assertEqual(mean(int(r["special150"]) for r in subset), mid)
             self.assertAlmostEqual(mean(float(r["reads_per_slot_proxy"]) for r in subset), reads, places=2)
+
+    def test_pilot(self):
+        reports = table(4)
+        self.assertEqual([row["mode"] for row in reports], ["cycle", "window", "continuous"])
+        for row in reports:
+            def total(keys, suffix):
+                return sum(int(row[k+"_"+suffix]) for k in keys)
+            sources = ("prefix", "carry", "first", "E", "H", "B")
+            self.assertEqual(total(sources, "steps"), 10000)
+            self.assertEqual(total(sources, "reads"), 5000*512)
+            self.assertEqual([int(row[k+"_steps"]) for k in ("E", "H", "B")], [3035, 375, 375])
+            bands = ("low", "middle", "high")
+            self.assertEqual([int(row[b+"_steps"]) for b in bands], [131, 122, 122])
+            for suffix in ("reads", "steps", "age_sum"):
+                self.assertEqual(total(bands, suffix), int(row["B_"+suffix]))
+            self.assertEqual(sum(int(v) for k, v in row.items() if k.startswith("special_")), 750)
+            self.assertEqual(sum(int(row[f"special_{i}_{i+250}"]) for i in range(6000, 7500, 250)),
+                             int(row["pivot_H"])+int(row["pivot_B"]))
+            reads = total(("H", "B"), "reads")
+            estimate = total(("H", "B"), "estimate")
+            self.assertEqual((reads, estimate), (int(row["reads"]), int(row["estimate"])))
+            self.assertAlmostEqual(reads/750, float(row["reads_per_slot"]), places=5)
+            self.assertAlmostEqual(100*(reads-estimate)/estimate, float(row["error_pct"]), places=4)
+        for band in ("low", "middle", "high"):
+            common = min(int(r[band+"_pairs"]) for r in reports)
+            self.assertGreaterEqual(common, 1)
+            self.assertEqual({int(r["common_"+band]) for r in reports}, {common})
+        with (SUMMARIES/"stage-5a4-costs.csv").open(encoding="utf8") as f:
+            costs = {r["job"]: r for r in csv.DictReader(f)}
+        self.assertEqual(costs["continuous"]["policy"], costs["resumed"]["policy"])
+        self.assertEqual(sum(int(r["controls"]) for r in costs.values()), 17500)
+        for r in costs.values():
+            self.assertEqual(int(r["simulation"]), sum(int(r[k]) for k in ("controls", "resets", "restore")))
