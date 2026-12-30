@@ -2,7 +2,9 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**[4J 离线诊断与研究决策](summaries/stage-4j5.md)**　Fresh 末次相对 Hard 多到达 23 次，Natural 中期优势主要来自保持。排除同种子和同车流后，13 种分组都没有超过固定 Fresh。建议下一步单独验证 Natural 的重练时机，尚未开发或训练。[逐场景转换](summaries/stage-4j3.md) · [交通特征](summaries/stage-4j4.md) · [本地交互报告](summaries/stage-4j5.html)
+**[4K 周期练习与十方法比较](summaries/stage-4k8.md)**　24 组训练与 13600 个评估回合已完成。Fresh-Cycle 全程 53.672%，末次到达 77.875%、碰撞 20.250%。Natural-Cycle 对 Hard 全程八种子全胜，独立仿真步数接近 Hard。三种周期组相对原方法均未达到预设门槛。[预注册方案](docs/stage-4k.md) · [逐种子数据](summaries/stage-4k7-metrics.csv) · [时机与换场](summaries/stage-4k7.md) · [本地交互报告](summaries/stage-4k8.html)
+
+**[4J 离线诊断与研究决策](summaries/stage-4j5.md)**　Fresh 末次相对 Hard 多到达 23 次，Natural 中期优势主要来自保持。排除同种子和同车流后，13 种分组都没有超过固定 Fresh。[逐场景转换](summaries/stage-4j3.md) · [交通特征](summaries/stage-4j4.md) · [本地交互报告](summaries/stage-4j5.html)
 
 **[4I 固定八种子的七方法比较](summaries/stage-4i5.md)**　Fresh 全程到达率最高（53.1875%），比 SFL 迁移版高 7.797 个百分点。对 Hard 和 Replay 分别高 0.828 和 0.141 个百分点，均未达到预设门槛。保留 Fresh 为候选，换场的独立收益尚未证实。相同仿真开销上限下，Natural 在可用快照中到达率最高。[冻结协议](docs/stage-4i.md) · [训练记录](summaries/stage-4i3.md) · [逐种子数据](summaries/stage-4i5.csv) · [复算测试](tests/test_stage4i5_summary.py)
 
