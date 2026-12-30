@@ -78,6 +78,7 @@ def execute(protocol, verify=None):
     cases = [c for c, _ in expected]
     require(len({c["sumo"] for c in cases}) == len(cases), "Repeated scenario")
     if verify:
+        verify = verify.resolve()
         measured = read(verify/"observed.json")
         m = read(verify/"run.json")
         require(m["config"]["observed_sha256"] == digest(verify/"observed.json") and
