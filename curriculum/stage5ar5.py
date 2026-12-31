@@ -2,6 +2,7 @@
 
 import argparse
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -400,10 +401,20 @@ if __name__ == "__main__":
     group.add_argument("--resume", type=Path)
     group.add_argument("--preflight", action="store_true")
     group.add_argument("--verify", type=Path)
+    p.add_argument("--evaluate-after", action="store_true", help="Evaluate completed trials with the historical CPU runtime")
     args = p.parse_args()
     if args.verify:
         print("Verified", len(verify(args.verify)["verified"]))
     elif args.preflight:
         print(prepare(full=True)[1]["work"])
     else:
-        run(args.resume)
+        cpu = RUNS.parent / ".venv/Scripts/python.exe"
+        if args.evaluate_after:
+            require(cpu.is_file(), "Missing CPU evaluation environment")
+        finished = run(args.resume)
+        if finished and args.evaluate_after:
+            process.check_source(read(finished / "run.json")["git"]["commit_sha"])
+            subprocess.run(
+                [str(cpu), "-u", "-m", "curriculum.stage5ar5_analysis", str(finished), "--evaluate"],
+                check=True,
+            )
