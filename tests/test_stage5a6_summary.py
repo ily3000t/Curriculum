@@ -96,3 +96,16 @@ class DrivingEvidence(unittest.TestCase):
             self.assertEqual((r["seed"], r["arm"], r["reads"]), (raw["seed"], raw["mode"], raw["reads"]))
             self.assertEqual(r["auc"], self.m[int(r["seed"]), r["arm"]]["auc"])
             self.assertEqual(float(r["reads_per_slot"]), int(raw["reads"])/15000)
+
+    def test_collision_accounting_against_baselines(self):
+        rows = table("5a6-failures")
+        self.assertEqual(len(rows), 16)
+        self.assertEqual({(int(r["seed"]), r["source"]) for r in rows},
+                         {(s, a) for s in DEV.seeds for a in ("hard", "fresh_cycle")})
+        for r in rows:
+            self.assertEqual(r["destination"], "cycle")
+            seed = int(r["seed"])
+            for code, outcome in zip("ACET", ("a200", "collision", "emergency", "timeout")):
+                self.assertEqual(sum(int(r[code+k]) for k in "ACET"),
+                                 int(self.m[seed, r["source"]][outcome]))
+                self.assertEqual(sum(int(r[k+code]) for k in "ACET"), int(self.m[seed, "cycle"][outcome]))
