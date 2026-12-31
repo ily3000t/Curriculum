@@ -76,3 +76,49 @@ class PublicAudit(unittest.TestCase):
         self.assertEqual(sum(int(r["controls"]) for r in costs.values()), 17500)
         for r in costs.values():
             self.assertEqual(int(r["simulation"]), sum(int(r[k]) for k in ("controls", "resets", "restore")))
+
+    def test_formal_mixed_training(self):
+        rows = table(5)
+        modes = ("cycle", "window", "continuous")
+        self.assertEqual([(int(r["seed"]), r["mode"]) for r in rows],
+                         [(s, a) for s in DEV.seeds for a in modes])
+        forecasts = {(r["seed"], r["mode"]): r for r in table(3)}
+        bands = ("low", "middle", "high")
+        for r in rows:
+            forecast = forecasts[r["seed"], r["mode"]]
+            self.assertEqual(r["first_end"], forecast["first_end"])
+            self.assertEqual(r["E_steps"], forecast["E"])
+            self.assertEqual([int(r[k+"_steps"]) for k in ("H", "B")], [7500, 7500])
+            self.assertEqual([r[b+"_steps"] for b in bands], [forecast[b] for b in bands])
+            for suffix in ("steps", "reads", "age_sum"):
+                self.assertEqual(sum(int(r[b+"_"+suffix]) for b in bands), int(r["B_"+suffix]))
+            labels = ("prefix", "carry", "first", "E", "H", "B")
+            self.assertEqual(sum(int(r[k+"_steps"]) for k in labels), 200000)
+            self.assertEqual(sum(int(r[k+"_reads"]) for k in labels), 512*100000)
+            self.assertEqual(int(r["first_end"]), 100000+int(r["carry_steps"])+int(r["first_steps"]))
+            times = [int(r[f"special_{t}_{t+5000}"]) for t in range(130000, 200000, 5000)]
+            self.assertEqual(sum(times), 15000)
+            self.assertEqual(sum(times[:4]), int(r["pivot_H"])+int(r["pivot_B"]))
+            self.assertLessEqual(abs(sum(times[:4])-float(forecast["target150"])), 2000)
+            actual = int(r["H_reads"])+int(r["B_reads"])
+            expected = int(forecast["H_read_proxy"])+int(forecast["B_read_proxy"])
+            self.assertEqual((int(r["reads"]), int(r["estimate"])), (actual, expected))
+            self.assertAlmostEqual(actual/15000, float(r["reads_per_slot"]), places=5)
+            self.assertAlmostEqual(100*(actual-expected)/expected, float(r["error_pct"]), places=4)
+        with (SUMMARIES/"stage-5a5-costs.csv").open(encoding="utf8") as f:
+            costs = list(csv.DictReader(f))
+        self.assertEqual([(int(r["seed"]), r["phase"]) for r in costs],
+                         [(s, a) for s in DEV.seeds for a in ("shared", *modes)])
+        for seed in DEV.seeds:
+            group = [r for r in rows if int(r["seed"]) == seed]
+            for b in bands:
+                overlap = min(int(r[b+"_pairs"]) for r in group)
+                self.assertGreaterEqual(overlap, 8)
+                self.assertEqual({int(r["common_"+b]) for r in group}, {overlap})
+            self.assertEqual(len({r["chain"] for r in costs if int(r["seed"]) == seed
+                                  and r["phase"] != "shared"}), 1)
+        self.assertEqual(sum(int(r["controls"]) for r in costs), 1920000)
+        for r in costs:
+            self.assertEqual(int(r["controls"]), 30000 if r["phase"] == "shared" else 70000)
+            self.assertEqual(int(r["draws"]), int(r["controls"])*512)
+            self.assertEqual(int(r["physical"]), sum(int(r[k]) for k in ("controls", "resets", "restore")))
