@@ -2,6 +2,7 @@ import unittest
 
 from curriculum.mixed_schedule import MixedSchedule
 from curriculum.source_controls import history_projection, replay
+from curriculum.stage5a7 import grouped_finals
 from curriculum.step_budget import LIMIT
 
 if __package__:
@@ -11,6 +12,22 @@ else:
 
 
 class SourceChecks(unittest.TestCase):
+    def test_grouping_uses_same_traffic_at_both_steps(self):
+        def panel(events):
+            return [dict(split="unseen", seed=473, index=i, sumo=i, behavior=i,
+                         delay=2, level=1, steps=1, absolute_jerk=0, outcome=event)
+                    for i, event in enumerate(events)]
+
+        a, c, e = "Arrived", "Collision", "Emergency Stopping"
+        batches = [panel(s) for s in ((a, a, c), (a, c, c), (a, c, c), (e, a, a))]
+        both, fresh, mixed, neither = grouped_finals(304, *batches)
+        self.assertEqual((both["AE"], fresh["CA"], mixed["cases"], neither["CA"]), (1, 1, 0, 1))
+        for batch in batches:
+            batch.reverse()
+            with self.assertRaises(ValueError):
+                grouped_finals(304, *batches)
+            batch.reverse()
+
     def setUp(self):
         self.cfg = dict(fixture(), steps=10000, prefix=850, pivot=4000, curriculum_seed=10304,
                         second_steps=60, second_by_band=dict(low=20, middle=20, high=20))

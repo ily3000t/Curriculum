@@ -163,6 +163,44 @@ def outcomes(design):
     return paired, contrast
 
 
+def grouped_finals(seed, fresh_mid, mixed_mid, fresh_end, mixed_end):
+    """Condition on the two observed pivot outcomes, keeping each traffic identity paired."""
+    scores.cells(fresh_mid, mixed_mid)
+    scores.cells(fresh_end, mixed_end)
+    scores.cells(fresh_mid, fresh_end)
+    groups = {(True, True): "both", (True, False): "fresh_only",
+              (False, True): "mixed_only", (False, False): "neither"}
+    rows = []
+    for flags, label in groups.items():
+        pairs = [(x, y) for f, m, x, y in zip(fresh_mid, mixed_mid, fresh_end, mixed_end, strict=True)
+                 if (f["outcome"] == "Arrived", m["outcome"] == "Arrived") == flags]
+        cells = scores.cells([x for x, _ in pairs], [y for _, y in pairs])
+        rows.append(dict(seed=seed, pivot=label, cases=len(pairs), **cells))
+    return rows
+
+
+def paired_traffic(driving):
+    refs = read(RESULTS/"run.json")["config"]["resolved"]["evaluations"]
+    folder, = [pools.RUNS/k for k in refs if k.endswith("-"+panel.purpose("cycle"))]
+    reference = panel.historical_inputs()[-1]
+    require(digest(folder/"run.json") == refs[folder.name] and audit(folder) == DEV.cases,
+            "Changed Cycle evaluation")
+    fresh = panel.shared.checked_rows(reference, read(reference/"run.json"))
+    mixed = panel.shared.checked_rows(folder, read(folder/"run.json"))
+    rows = []
+    for r in driving:
+        seed = r["seed"]
+        panels = [data[panel.shared.job_key(seed, "unseen", name, step)]
+                  for step in DEV.grid[-2:] for data, name in ((fresh, "fresh_cycle"), (mixed, "cycle"))]
+        require(all(len(batch) == DEV.cases for batch in panels), "Incomplete traffic panel")
+        for i, arm in enumerate(("fresh_cycle", "cycle")):
+            cells = scores.cells(panels[i], panels[i+2])
+            require(late_partition(cells) == tuple(r[arm+"_late_"+k] for k in ("kept", "gained", "lost")),
+                    "Changed retention or recovery")
+        rows.extend(grouped_finals(seed, *panels))
+    return rows
+
+
 def compute():
     require(digest(RESULTS/"run.json") == ANALYSIS_SHA and audit(RESULTS) == DEV.cases
             and digest(panel.HISTORY/"run.json") == panel.HISTORY_SHA and audit(panel.HISTORY) == DEV.cases
@@ -179,7 +217,7 @@ def compute():
     summary = dict(contrast=comparison, real_training_controls=0, new_evaluations=0,
                    controls_if_history_trained=sum(r["controls_if_trained"] for r in checks),
                    previous_suffix_hours=sum(r["prior_suffix_seconds"] for r in checks)/3600)
-    return summary, dict(schedules=rows, checks=checks, driving=driving)
+    return summary, dict(schedules=rows, checks=checks, driving=driving, traffic=paired_traffic(driving))
 
 
 def run(verify):
@@ -188,7 +226,7 @@ def run(verify):
                history_steps=[0, 7500], history_projection=15000, cases=DEV.cases,
                analysis=ANALYSIS_SHA, cycle_queue=offline.QUEUE_SHA, mixed_queue=panel.QUEUE_SHA,
                registration=pools.REG_SHA, historical=panel.HISTORY_SHA,
-               rules=plan.protocol()["evaluation"], post_hoc=True)
+               rules=plan.protocol()["evaluation"], traffic_steps=list(DEV.grid[-2:]), post_hoc=True)
     cases = plan.cases()
     if verify:
         m = read(verify/"run.json")
