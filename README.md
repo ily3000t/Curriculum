@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[5A.7 把一半换场练习改为历史重练](summaries/stage-5a7.md)**　八个开发种子，复用已有记录。混合 Cycle 比 Fresh-Cycle 全程低 0.141 个百分点，3 胜 5 负。15 万步时两组都成功的 514 个组合中，末次分别保住 437 和 458 个。保留 Fresh-Cycle 为首选。[配对成绩](summaries/stage-5a7-driving.csv) · [同一车流的去向](summaries/stage-5a7-traffic.csv)
+
 **[5A.6 十三种课程统一驾驶评估](summaries/stage-5a6.md)**　9600 个新评估回合，新增训练 0 步。Continuous 全程比 Cycle 低 0.531 个百分点，2 胜 6 负，未达到预设提升标准。Fresh-Cycle 全程和末次到达率最高。Cycle 碰撞率最低，同时紧停率偏高。Window 保持率最高。[逐种子成绩](summaries/stage-5a6-metrics.csv) · [配对比较](summaries/stage-5a6-contrasts.csv) · [失败转换](summaries/stage-5a6-failures.csv)
 
 **[5A.5 固定比例混合课程正式训练](summaries/stage-5a5.md)**　八个种子、三种调度全部训练完成。共享 13 万步快照后新增 192 万训练步。每条专项经验平均抽取次数为 Cycle 166.20、Window 125.15、Continuous 99.26。[逐种子训练明细](summaries/stage-5a5.csv) · [实际训练成本](summaries/stage-5a5-costs.csv)
