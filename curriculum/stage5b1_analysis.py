@@ -5,12 +5,10 @@ import csv
 import json
 from pathlib import Path
 
-from . import learning_state as study, stage5b1 as probe
-from .audit import read, require
+from . import learning_state as study
 from .development import DEVELOPMENT as DEV
-from .provenance import audit
+from .provenance import audit, require
 from .records import ROOT, digest, experiment, write_json
-from .stage5a1 import csv_text
 
 PURPOSE = "stage5b1-analysis"
 EVENTS = dict(zip(("Arrived", "Collision", "Emergency Stopping", "Max Steps"), study.CODES))
@@ -18,6 +16,8 @@ OUT = ROOT/"summaries"
 
 
 def collect(directory):
+    from . import stage5b1 as probe
+
     data, results = probe.verify(directory)
     panel, costs = [], []
     for seed in DEV.seeds:
@@ -73,10 +73,15 @@ def public():
                 "Changed public "+key)
     return summary
 
+
 PROBES_SHA = "ab1a2623e5e131e97ccc5de5610eece292b57c6b3a1da6caaec29d49423b289d"
 
 
 def run(directory, verify):
+    from . import stage5b1 as probe
+    from .audit import read
+    from .stage5a1 import csv_text
+
     require(digest(directory/"run.json") == PROBES_SHA, "Changed source manifest")
     cfg = dict(seed=46001, device="cpu", source=PROBES_SHA, protocol=digest(probe.PLAN),
                events=["first", "pivot", "final"], train_seeds=list(DEV.seeds), draws=10000,
