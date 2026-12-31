@@ -2,7 +2,9 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
-**[5A.4 混合课程 GPU 短程验收](summaries/stage-5a4.md)**　种子 617 的三种调度和恢复对照共新增 17500 个控制步。每组历史重练和同风险换场各 375 步，三组在每个风险档共同访问 2 对场景。共享训练状态和中断恢复通过核验，尚未进行八种子正式训练及驾驶评估。[实际抽取次数](summaries/stage-5a4.csv) · [训练成本](summaries/stage-5a4-costs.csv)
+**[5A.5 固定比例混合课程正式训练](summaries/stage-5a5.md)**　八个种子、三种调度全部训练完成。共享 13 万步快照后新增 192 万训练步。每条专项经验平均抽取次数为 Cycle 166.20、Window 125.15、Continuous 99.26。驾驶效果待统一评估。[逐种子训练明细](summaries/stage-5a5.csv) · [实际训练成本](summaries/stage-5a5-costs.csv)
+
+**[5A.4 混合课程 GPU 短程验收](summaries/stage-5a4.md)**　种子 617 的三种调度和恢复对照共新增 17500 个控制步。每组历史重练和同风险换场各 375 步，三组在每个风险档共同访问 2 对场景。共享训练状态和中断恢复通过核验。[实际抽取次数](summaries/stage-5a4.csv) · [训练成本](summaries/stage-5a4-costs.csv)
 
 **[5A 固定混合课程的离线验收](summaries/stage-5a3.md)**　八个种子、三种调度，H 历史重练和 B 同风险换场各 7500 步。4616 次 SUMO 重置核对通过，24 组离线调度配额均一致。[冻结协议](docs/stage-5a.md) · [预算测算](summaries/stage-5a1.md) · [场景池](summaries/stage-5a2.md) · [逐种子数据](summaries/stage-5a3.csv)
 
