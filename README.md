@@ -2,6 +2,8 @@
 
 首个任务是单车匝道合流，研究不同训练场景顺序能否让同一个驾驶策略更早学会在密集车流中安全到达。
 
+**[5B.1B 固定名额选场比较](summaries/stage-5b1b.md)**　八种子、273 个可调整名额。风险优先和新近成功优先各覆盖 64 个后来失效的原场景，原顺序覆盖 54 个。没有候选稳定超过全部指定对照，结束本轮预测式选场。新增训练和仿真均为零。[预定方案](docs/stage-5b1b.md) · [五种规则](summaries/stage-5b1b-methods.csv) · [配对差值](summaries/stage-5b1b-contrasts.csv)
+
 **[5B.1 新近成功与后期失效](summaries/stage-5b1.md)**　八个种子、1170 个训练场景、3510 次冻结策略评估，新增训练 0 步。新近成功组的后期失效率在同风险档内平均高出 14.19 个百分点，但加入这条信息未降低留出种子的平均预测误差。暂缓用它单独决定换场优先级。[冻结方案](docs/stage-5b1.md) · [逐种子结果](summaries/stage-5b1-seeds.csv) · [三档风险](summaries/stage-5b1-strata.csv)
 
 **[5A.7 把一半换场练习改为历史重练](summaries/stage-5a7.md)**　八个开发种子，复用已有记录。混合 Cycle 比 Fresh-Cycle 全程低 0.141 个百分点，3 胜 5 负。15 万步时两组都成功的 514 个组合中，末次分别保住 437 和 458 个。保留 Fresh-Cycle 为首选。[配对成绩](summaries/stage-5a7-driving.csv) · [同一车流的去向](summaries/stage-5a7-traffic.csv)
