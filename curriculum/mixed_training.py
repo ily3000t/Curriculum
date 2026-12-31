@@ -65,7 +65,7 @@ def copy_paused(folder, previous, cfg):
     return job, pilot.saved(folder, key, cfg)
 
 
-def train(folder, src, phase, parent, pause, previous=None):
+def train(folder, src, phase, parent, pause, previous=None, schedule=None):
     cfg = src["config"]
     lower, stop = bounds(phase)
     if previous:
@@ -84,7 +84,7 @@ def train(folder, src, phase, parent, pause, previous=None):
     if t == SHARED:
         require("mix" not in start[0]["memory"], "Shared state already assigned a mode")
     mode = "cycle" if phase == "shared" else phase
-    pilot.segment(folder, cfg, mode, job, start, targets(phase, t, pause))
+    pilot.segment(folder, cfg, mode, job, start, targets(phase, t, pause), schedule=schedule)
     require(not job["remaining"] or pause.exists(), "Unexpected partial training")
     return job
 
@@ -107,7 +107,7 @@ def reconcile(reports):
     return common
 
 
-def inspect(folder, src, phase, job, ref, forecast, parent):
+def inspect(folder, src, phase, job, ref, forecast, parent, *, schedule=None):
     cfg = src["config"]
     lower, stop = bounds(phase)
     shared = phase == "shared"
@@ -150,7 +150,8 @@ def inspect(folder, src, phase, job, ref, forecast, parent):
         require(policy == old_job["checkpoints"][str(first)]["policy"] and all(
             job["checkpoints"][str(t)]["policy"] == job["states"][k]["pointer"]["policy"]
             for t, k in ((PIVOT, "pivot"), (END, "end"))), "Policy mismatch")
-        row, visits = trace(cfg, phase, rows, end, meter, forecast, boundaries=range(SHARED, END+1, 5000))
+        row, visits = trace(cfg, phase, rows, end, meter, forecast,
+                            boundaries=range(SHARED, END+1, 5000), schedule=schedule)
         mid, _, mid_log = pilot.saved(folder, "pivot", cfg)
         require(read(folder/"pivot-state.json") == job["states"]["pivot"] and mid["steps"] == PIVOT
                 and mid["memory"]["mix"]["history_used"] == row["pivot_H"]
