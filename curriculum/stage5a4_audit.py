@@ -36,8 +36,9 @@ def add_exposure(totals, meter, source, t, n):
     totals[source+"_age_sum"] += int((when-count*np.arange(t+1, t+n+1)).sum())
 
 
-def trace(cfg, mode, rows, end, meter, forecast, *, boundaries=range(6000, 8251, 250)):
-    s = MixedSchedule(mode, cfg)
+def trace(cfg, mode, rows, end, meter, forecast, *, boundaries=range(6000, 8251, 250), schedule=None):
+    s = MixedSchedule(mode, cfg) if schedule is None else schedule
+    require(s.mode == mode and s.cfg == cfg, "Incompatible audit schedule")
     start, pivot, total = forecast["first_end"], cfg["pivot"], cfg["steps"]
     require(len(rows) % 2 and rows[-1]["case"] == end["active_case"]
             and end["active_case"]["role"] == "background", "Incomplete schedule")

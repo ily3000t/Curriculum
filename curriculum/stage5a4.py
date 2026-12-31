@@ -109,9 +109,10 @@ def saved(folder, key, cfg):
     return state, meter, folder/(key+".jsonl")
 
 
-def segment(folder, cfg, mode, job, start, targets):
+def segment(folder, cfg, mode, job, start, targets, *, schedule=None):
     state, meter, ledger = start
-    s = MixedSchedule(mode, cfg)
+    s = MixedSchedule(mode, cfg) if schedule is None else schedule
+    require(s.mode == mode and s.cfg == cfg, "Incompatible training schedule")
     with learner(folder, cfg, s, state, ledger) as (model, env, cost):
         require(cost["steps"] == cfg["reset_steps"]+len(state["actions"]), "Wrong recovery cost")
         compare_state(state, cpu(recovery.capture(model, env)))
