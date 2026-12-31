@@ -1,0 +1,9 @@
+seed,fresh_cycle_a150,fresh_cycle_a200,fresh_cycle_collision,fresh_cycle_emergency,fresh_cycle_timeout,fresh_cycle_a175,fresh_cycle_late_kept,fresh_cycle_late_gained,fresh_cycle_late_lost,cycle_a150,cycle_a200,cycle_collision,cycle_emergency,cycle_timeout,cycle_a175,cycle_late_kept,cycle_late_gained,cycle_late_lost,delta_a150,delta_a175,delta_a200,delta_collision,delta_emergency,delta_timeout,delta_auc
+304,52,70,25,5,0,67,45,25,7,53,67,20,13,0,65,44,23,9,1,-2,-3,-5,8,0,-0.125
+309,82,84,15,1,0,78,75,9,7,81,76,23,1,0,82,69,7,12,-1,4,-8,8,0,0,-1.25
+329,67,69,30,1,0,70,57,12,10,78,74,23,3,0,75,65,9,13,11,5,5,-7,2,0,3.375
+361,82,79,21,0,0,84,70,9,12,81,82,15,3,0,79,71,11,10,-1,-5,3,-6,3,0,0.125
+363,78,75,21,4,0,74,65,10,13,73,71,25,4,0,70,56,15,17,-5,-4,-4,4,0,0,-1.75
+392,83,79,21,0,0,81,72,7,11,78,79,16,5,0,78,64,15,14,-5,-3,0,-5,5,0,-1.25
+426,84,85,12,3,0,83,78,7,6,87,83,15,2,0,90,75,8,12,3,7,-2,3,-1,0,0.5
+440,62,82,17,1,0,65,56,26,6,64,72,21,7,0,71,51,21,13,2,6,-10,4,6,0,-0.75
