@@ -9,6 +9,7 @@ from . import stage4h4d as evaluator, stage4k1, stage5a2 as pools, stage5a3 as s
 from .audit import lines, read, require
 from .development import DEVELOPMENT as DEV
 from .initial_risk import predict
+from .learning_state import FEATURES
 from .model import checkpoint_info
 from .provenance import audit
 from .records import ROOT, digest
@@ -19,8 +20,6 @@ from .stage5a7 import queue
 PURPOSE = "stage5b1-training-probes"
 ARM = "fresh_cycle"
 PLAN = ROOT/"docs/stage-5b1.md"
-FEATURES = ("visible", "target_count", "target_front_seen", "target_front_dx",
-            "target_rear_seen", "target_rear_dx")
 
 
 def candidates(pairs, completed, used):
