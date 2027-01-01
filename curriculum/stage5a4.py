@@ -109,7 +109,7 @@ def saved(folder, key, cfg):
     return state, meter, folder/(key+".jsonl")
 
 
-def segment(folder, cfg, mode, job, start, targets, *, schedule=None):
+def segment(folder, cfg, mode, job, start, targets, *, schedule=None, monitor_class=Monitor):
     state, meter, ledger = start
     s = MixedSchedule(mode, cfg) if schedule is None else schedule
     require(s.mode == mode and s.cfg == cfg, "Incompatible training schedule")
@@ -118,7 +118,7 @@ def segment(folder, cfg, mode, job, start, targets, *, schedule=None):
         compare_state(state, cpu(recovery.capture(model, env)))
         job["restores"].append(cost)
         meter.attach(model.replay_buffer)
-        monitor = Monitor(folder, env, job, cfg, meter)
+        monitor = monitor_class(folder, env, job, cfg, meter)
         for key, t in targets:
             n = t-model.num_timesteps
             require(0 < n <= job["remaining"] and t <= cfg["steps"], "Control overrun")
