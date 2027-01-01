@@ -124,6 +124,28 @@ class DelayedReport(unittest.TestCase):
                 self.assertEqual(sum(int(r[x + y]) for y in "ACET"), int(self.scores[s, r["before"]][k]))
                 self.assertEqual(sum(int(r[y + x]) for y in "ACET"), int(self.scores[s, DELAYED][k]))
 
+    def test_same_traffic_at_175k(self):
+        matched = read("5ar7-late")
+        self.assertEqual(len(matched), 32)
+        pairs = [r for r in read("5ar7-transitions") if r["before"] == "fresh_cycle"]
+        for row in pairs:
+            group = {r["at175"]: r for r in matched if row["seed"] == r["seed"]}
+            self.assertEqual(set(group), {"neither", "both", "original_only", "delayed_only"})
+            for x in "ACET":
+                for y in "ACET":
+                    self.assertEqual(sum(int(r[x + y]) for r in group.values()), int(row[x + y]))
+            for i, (arm, own) in enumerate((("fresh_cycle", "original_only"), (DELAYED, "delayed_only"))):
+                r = self.scores[int(row["seed"]), arm]
+                for col, groups in (("kept", ("both", own)), ("recovered", set(group) - {"both", own})):
+                    n = sum(
+                        int(group[g][x + y])
+                        for g in groups
+                        for x in "ACET"
+                        for y in "ACET"
+                        if (x, y)[i] == "A"
+                    )
+                    self.assertEqual(n, int(r[col]))
+
     def test_budget(self):
         old = {int(r["seed"]): r for r in read("5ar6-resources")}
         for s, r in self.resources.items():
