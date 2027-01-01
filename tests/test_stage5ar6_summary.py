@@ -116,6 +116,32 @@ class FirstOnlyReport(unittest.TestCase):
                 self.assertEqual(sum(int(r[x + y]) for y in "ACET"), int(self.data[s, r["before"]][k]))
                 self.assertEqual(sum(int(r[y + x]) for y in "ACET"), int(self.data[s, r["after"]][k]))
 
+    def test_shared_late_groups(self):
+        groups = rows("5ar6-late")
+        pairs = {
+            (int(r["seed"]), r["after"]): r for r in rows("5ar6-transitions") if r["before"] == "first_only"
+        }
+        labels = {"neither", "first_only", "other_only", "both"}
+        self.assertEqual(len(groups), 96)
+        for (seed, arm), matrix in pairs.items():
+            data = {r["at175"]: r for r in groups if int(r["seed"]) == seed and r["arm"] == arm}
+            self.assertEqual(set(data), labels)
+            self.assertEqual(sum(int(r[k]) for r in data.values() for k in labels), 100)
+            self.assertEqual(sum(int(r["both"]) for r in data.values()), int(matrix["AA"]))
+            for a, label in (("first_only", "first_only"), (arm, "other_only")):
+                scores = self.data[seed, a]
+                counts = dict(kept=0, recovered=0, lost=0)
+                for late, r in data.items():
+                    for final in labels:
+                        had = late in ("both", label)
+                        arrived = final in ("both", label)
+                        if arrived:
+                            counts["kept" if had else "recovered"] += int(r[final])
+                        elif had:
+                            counts["lost"] += int(r[final])
+                for k, n in counts.items():
+                    self.assertEqual(n, int(scores[k]))
+
     def test_training_and_sampling_totals(self):
         resources = rows("5ar6-resources")
         previous = {int(r["seed"]): r for r in rows("5ar5-resources") if r["arm"] == "fresh"}
