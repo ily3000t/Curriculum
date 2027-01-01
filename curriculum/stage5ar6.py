@@ -1,13 +1,8 @@
 """5A-R.6. Run a single no-rehearsal continuation per development seed."""
 
-import argparse
-import shutil
-import subprocess
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import stage5ar5 as prior, stage5ar6_gate as gate
 from .audit import lines, read, require
@@ -15,11 +10,10 @@ from .cycle_audit import episodes
 from .development import DEVELOPMENT as DEV
 from .matched_audit import check_shared_transitions, load_state
 from .mixed_training import SHARED, END, targets, copy_paused, reference
-from .provenance import audit
-from .records import digest, experiment, scenario, write_json
-from .stage4h6c import check_environment
+from .continuation import Continuation
+from .records import digest, scenario
 from .stage4k2 import Draws
-from .stage5a1 import cases, csv_text, MAX_EPISODE
+from .stage5a1 import MAX_EPISODE
 from .stage5a2 import RUNS
 from .stage5a4 import saved, segment
 from .stage5a4_audit import add_exposure, clean_log
@@ -234,199 +228,24 @@ def inspect(folder, src, task, job):
     )
 
 
-def trial(d, q, src, task):
-    previous = None
-    if q["active_run"]:
-        old = RUNS / q["active_run"]
-        paused = read(old / "run.json")
-        require(
-            paused["status"] == "paused"
-            and digest(old / "run.json") == q["paused_sha"]
-            and paused["git"]["commit_sha"] == q["commit_sha"]
-            and paused["config"]["resolved"] == task,
-            "invalid restart",
-        )
-        previous = old / ARM
-    seed = task["seed"]
-    parent = prior.parent(task["shared"], src)
-    with experiment(
-        TRIAL,
-        task,
-        [scenario("train", seed, "hard", 0)],
-        deviations=["Complete the shared round of A then use only the uninterrupted natural stream."],
-    ) as (folder, m):
-        check_environment(folder, m, src)
-        require(m["git"]["commit_sha"] == q["commit_sha"], "training checkout")
-        q["active_run"] = folder.name
-        write_json(d / "queue.json", q)
-        m.update(queue=d.name, resumed_from=previous.parent.name if previous else None)
-        m["seeds"].update(train=seed, curriculum=task["curriculum_seed"], matching=48401)
-        m["command"].update(simulation_argv=[], training_argv_ledgers=[ARM + "/training.jsonl"])
-        write_json(folder / "run.json", m)
-        job = m["job"] = prior.process.isolated(train, folder / ARM, src, parent, d / "PAUSE", previous)
-        write_json(folder / "run.json", m)
-        if job["remaining"]:
-            m["status"] = "paused"
-            return None
-        result, records = inspect(folder / ARM, src, task, job)
-        write_json(folder / "scenarios.json", [r["case"] for r in records])
-        m["config"]["split_manifest_sha256"] = digest(folder / "scenarios.json")
-        m["command"]["simulation_argv"] = [r["argv"] for r in job["restores"] + records]
-        write_json(folder / "summary.json", result)
-    return dict(run=folder.name, sha256=digest(folder / "run.json"))
-
-
-def evidence(q, cfg, bank, s, deep):
-    item = q["verified"][s]
-    d = RUNS / item["run"]
-    m = prior.design.checked(d, item["sha256"])
-    src = bank[s]
-    task = settings(cfg, src, s)
-    require(
-        m["purpose"] == TRIAL
-        and m["git"]["commit_sha"] == q["commit_sha"]
-        and m["config"]["resolved"] == task
-        and m["job"] == read(d / ARM / "job.json"),
-        "trial identity",
-    )
-    check_environment(d, m, src)
-    result = read(d / "summary.json")
-    if deep:
-        report, records = inspect(d / ARM, src, task, m["job"])
-        require(
-            report == result
-            and read(d / "scenarios.json") == [r["case"] for r in records]
-            and m["command"]["simulation_argv"] == [r["argv"] for r in m["job"]["restores"] + records],
-            "trial integrity",
-        )
-    return result
-
-
-def totals(q, cfg, bank, deep=False):
-    require(list(q["verified"]) == list(allocation()), "missing training seed")
-    rows = [evidence(q, cfg, bank, s, deep) for s in q["verified"]]
-    require(sum(x["controls"] for x in rows) == CAP, "formal training budget")
-    return dict(controls=CAP, simulation=sum(x["simulation"] for x in rows), rows=rows)
-
-
-def verify(d, deep=True):
-    bank, cfg = prepare()
-    m = read(d / "run.json")
-    q = read(d / "queue.json")
-    require(
-        audit(d) == 8
-        and m["purpose"] == QUEUE
-        and m["config"]["resolved"] == cfg
-        and digest(d / "queue.json") == m["config"]["queue_sha256"]
-        and q["status"] == "completed"
-        and q["commit_sha"] == m["git"]["commit_sha"]
-        and read(d / "scenarios.json") == cases(),
-        "training queue",
-    )
-    result = totals(q, cfg, bank, deep)
-    require(
-        read(d / "summary.json") == result
-        and (d / "resources.csv").read_text(encoding="utf8") == csv_text(result["rows"]),
-        "resource mismatch",
-    )
-    return q
-
-
-def run(previous=None):
-    require(torch.cuda.is_available(), "GPU required")
-    bank, cfg = prepare(full=True)
-    existing = sorted(RUNS.glob("*-" + QUEUE))
-    require(
-        (not previous and not existing)
-        or (previous and existing and previous.resolve() == existing[-1].resolve()),
-        "inspect existing queue",
-    )
-    remaining = 8 if previous is None else 8 - len(read(previous / "queue.json")["verified"])
-    require(shutil.disk_usage(RUNS).free > (2 + remaining) * 1024**3, "insufficient storage")
-    with experiment(
-        QUEUE, cfg, cases(), deviations=["Reuse eight full 130k states. No secondary practice or probes."]
-    ) as (d, m):
-        q = dict(
-            commit_sha=m["git"]["commit_sha"],
-            verified={},
-            active=None,
-            active_run=None,
-            status="running",
-            previous=None,
-        )
-        if previous:
-            old = read(previous / "queue.json")
-            manifest = read(previous / "run.json")
-            require(
-                manifest["purpose"] == QUEUE
-                and old["status"] == manifest["status"] == "paused"
-                and manifest["git"]["commit_sha"] == old["commit_sha"] == q["commit_sha"]
-                and manifest["config"]["resolved"] == cfg
-                and digest(previous / "queue.json") == manifest["config"]["queue_sha256"]
-                and list(old["verified"]) == list(cfg["work"])[: len(old["verified"])],
-                "invalid pause",
-            )
-            q.update(old, previous=previous.name, status="running")
-        m["seeds"].update(training=list(DEV.seeds), matching=48401)
-        m["command"]["simulation_argv"] = []
-        write_json(d / "run.json", m)
-        write_json(d / "queue.json", q)
-        try:
-            for s in cfg["work"]:
-                if s in q["verified"]:
-                    evidence(q, cfg, bank, s, True)
-                    continue
-                if (d / "PAUSE").exists():
-                    m["status"] = q["status"] = "paused"
-                    return
-                prior.process.check_source(q["commit_sha"])
-                check_environment(d, m, bank[s])
-                require(q["active"] in (None, s), "wrong active trial")
-                q["active"] = s
-                print("Starting", s, flush=True)
-                rec = trial(d, q, bank[s], settings(cfg, bank[s], s))
-                if not rec:
-                    q["paused_sha"] = digest(RUNS / q["active_run"] / "run.json")
-                    m["status"] = q["status"] = "paused"
-                    return
-                q["verified"][s] = rec
-                q.update(active=None, active_run=None)
-                write_json(d / "queue.json", q)
-                print("Verified", s, flush=True)
-            result = totals(q, cfg, bank)
-            write_json(d / "summary.json", result)
-            (d / "resources.csv").write_text(csv_text(result["rows"]), encoding="utf8", newline="")
-            q["status"] = "completed"
-            print("Completed", d, CAP, flush=True)
-        except BaseException:
-            q["status"] = "failed"
-            raise
-        finally:
-            write_json(d / "queue.json", q)
-            m["config"]["queue_sha256"] = digest(d / "queue.json")
-    return d
+runner = Continuation(
+    ARM,
+    QUEUE,
+    TRIAL,
+    CAP,
+    prepare,
+    allocation,
+    settings,
+    prior.parent,
+    train,
+    inspect,
+    "Complete the shared round of A then use only the uninterrupted natural stream.",
+    "Reuse eight full 130k states. No secondary practice or probes.",
+    "curriculum.stage5ar6_analysis",
+)
+verify = runner.verify
+run = runner.run
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--start", action="store_true")
-    g.add_argument("--resume", type=Path)
-    g.add_argument("--preflight", action="store_true")
-    g.add_argument("--verify", type=Path)
-    p.add_argument("--evaluate-after", action="store_true")
-    args = p.parse_args()
-    if args.verify:
-        print("Verified", len(verify(args.verify)["verified"]))
-    elif args.preflight:
-        print(prepare(full=True)[1]["work"])
-    else:
-        cpu = RUNS.parent / ".venv/Scripts/python.exe"
-        if args.evaluate_after:
-            require(cpu.is_file(), "missing CPU runtime")
-        d = run(args.resume)
-        if d and args.evaluate_after:
-            prior.process.check_source(read(d / "run.json")["git"]["commit_sha"])
-            subprocess.run(
-                [str(cpu), "-u", "-m", "curriculum.stage5ar6_analysis", str(d), "--evaluate"], check=True
-            )
+    runner.cli()
