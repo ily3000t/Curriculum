@@ -26,7 +26,10 @@ EXTRA = ("auc6", "auc7", "a175", "lost", "recovered")
 
 
 def config(queue):
-    q = training.verify(queue, deep=False)
+    return policy_panel(queue, training.verify(queue, deep=False), ARM, points, PLAN)
+
+
+def policy_panel(queue, q, arm, grid, plan):
     source = historical_inputs()[-1]
     old = read(source / "run.json")["config"]["resolved"]
     require(
@@ -40,16 +43,16 @@ def config(queue):
         d = RUNS / entry["run"]
         m = read(d / "run.json")
         refs[str(s)] = dict(**entry, scenarios=m["config"]["scenario_file_hashes"])
-        for kind, t in points(m["job"]).items():
-            path = d / ARM / f"budget-{t}.zip"
+        for kind, t in grid(m["job"]).items():
+            path = d / arm / f"budget-{t}.zip"
             ckpt = m["job"]["checkpoints"][str(t)]
             header = checkpoint_info(path)
             require(
                 header["seed"] == s and header["num_timesteps"] == t and digest(path) == ckpt["sha256"],
                 "checkpoint",
             )
-            jobs[shared.job_key(s, "unseen", ARM, t)] = dict(
-                group="unseen", seed=s, arm=ARM, step=t, event=kind, **ckpt
+            jobs[shared.job_key(s, "unseen", arm, t)] = dict(
+                group="unseen", seed=s, arm=arm, step=t, event=kind, **ckpt
             )
     return dict(
         seed=DEV.panel,
@@ -64,7 +67,7 @@ def config(queue):
         queue=queue.name,
         training_sha=digest(queue / "run.json"),
         queue_sha256=digest(queue / "queue.json"),
-        protocol=digest(PLAN),
+        protocol=digest(plan),
     )
 
 
@@ -78,9 +81,9 @@ def encoded(rows):
     return "".join("ACET"[history.EVENTS.index(r["outcome"])] for r in rows)
 
 
-def contrasts(data):
+def paired(data, comparisons):
     output = []
-    for left, right in CONTRASTS:
+    for left, right in comparisons:
         fields = PRIMARY if right == "hard" else PRIMARY + EXTRA
         for field in fields:
             delta = np.array(
@@ -102,7 +105,7 @@ def contrasts(data):
             )
     by = {(r["left"], r["right"], r["metric"]): r for r in output}
     passed = {}
-    for left, right in CONTRASTS:
+    for left, right in comparisons:
         a = by[left, right, "auc5"]
         passed[left + "-" + right] = (
             a["mean"] >= 1
@@ -110,6 +113,12 @@ def contrasts(data):
             and a["low"] > 0
             and by[left, right, "collision"]["mean"] <= 1
         )
+    return output, passed
+
+
+def contrasts(data):
+    output, passed = paired(data, CONTRASTS)
+    by = {(r["left"], r["right"], r["metric"]): r for r in output}
     for arm in SECOND:
         for field in PRIMARY:
             for s in map(str, DEV.seeds):
